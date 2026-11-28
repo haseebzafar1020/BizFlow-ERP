@@ -1,0 +1,110 @@
+import pool from '../db/index.js';
+// get warehouse 
+export const getWarehouses = async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT * FROM warehouses WHERE is_active = true ORDER BY id'
+    );
+    res.json(result.rows);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// get warehouse by id
+export const getWarehouseById = async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT * FROM warehouses WHERE id = $1',
+      [req.params.id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ message: 'Warehouse not found' });
+    }
+
+    res.json(result.rows[0]);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+//post for creating a new warehouse  
+export const createWarehouse = async (req, res) => {
+  try {
+    const { name, code, address } = req.body || {};
+
+    if (!name || !name.trim() || !code || !code.trim()) {
+      return res.status(400).json({ message: 'name and code are required' });
+    }
+
+    const result = await pool.query(
+      `INSERT INTO warehouses (name, code, address)
+       VALUES ($1, $2, $3)
+       RETURNING *`,
+      [name.trim(), code.trim().toUpperCase(), address || null]
+    );
+
+    res.status(201).json(result.rows[0]);
+  } catch (error) {
+    if (error.code === '23505') {
+      return res.status(409).json({ message: 'Warehouse code already exists' });
+    }
+    res.status(500).json({ message: error.message });
+  }
+};
+
+
+// put for update warehouse 
+export const updateWarehouse = async (req, res) => {
+  try {
+    const { name, code, address } = req.body || {};
+
+    if (!name || !name.trim() || !code || !code.trim()) {
+      return res.status(400).json({ message: 'name and code are required' });
+    }
+
+    const result = await pool.query(
+      `UPDATE warehouses
+       SET name = $1, code = $2, address = $3, updated_at = NOW()
+       WHERE id = $4
+       RETURNING *`,
+      [name.trim(), code.trim().toUpperCase(), address || null, req.params.id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ message: 'Warehouse not found' });
+    }
+
+    res.json(result.rows[0]);
+  } catch (error) {
+    if (error.code === '23505') {
+      return res.status(409).json({ message: 'Warehouse code already exists' });
+    }
+    res.status(500).json({ message: error.message });
+  }
+};
+
+
+
+
+// Soft delete: the row stays, it is only hidden
+export const deleteWarehouse = async (req, res) => {
+  try {
+    const result = await pool.query(
+      `UPDATE warehouses
+       SET is_active = false, updated_at = NOW()
+       WHERE id = $1 AND is_active = true
+       RETURNING id`,
+      [req.params.id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ message: 'Warehouse not found' });
+    }
+
+    res.json({ message: 'Warehouse deleted' });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
