@@ -1,32 +1,32 @@
 import pool from '../db/index.js';
 
+const PRODUCT_SELECT = `
+  SELECT p.id, p.name, p.sku, p.description, p.category_id,
+         c.name AS category,
+         p.cost_price, p.selling_price,
+         COALESCE(SUM(s.quantity), 0)::int AS total_stock
+  FROM products p
+  LEFT JOIN categories c ON c.id = p.category_id
+  LEFT JOIN stock s ON s.product_id = p.id
+`;
 
 export const getProducts = async (req, res) => {
   try {
-    const result = await pool.query(`
-      SELECT p.id, p.name, p.sku, c.name AS category,
-             p.cost_price, p.selling_price, p.stock_quantity
-      FROM products p
-      LEFT JOIN categories c ON c.id = p.category_id
-      ORDER BY p.id
-    `);
+    const result = await pool.query(
+      `${PRODUCT_SELECT} GROUP BY p.id, c.name ORDER BY p.id`
+    );
     res.json(result.rows);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
 };
 
- // get  request  by Id
 export const getProductById = async (req, res) => {
-  const { id } = req.params;
   try {
-    const result = await pool.query(`
-      SELECT p.id, p.name, p.sku, c.name AS category,
-             p.cost_price, p.selling_price, p.stock_quantity
-      FROM products p
-      LEFT JOIN categories c ON c.id = p.category_id
-      WHERE p.id = $1
-    `, [id]);
+    const result = await pool.query(
+      `${PRODUCT_SELECT} WHERE p.id = $1 GROUP BY p.id, c.name`,
+      [req.params.id]
+    );
 
     if (result.rows.length === 0) {
       return res.status(404).json({ message: 'Product not found' });
@@ -38,49 +38,89 @@ export const getProductById = async (req, res) => {
   }
 };
 
-
-// using post request to create a new product.
-export const createProduct = async (req, res) => {
+export const getProductBySku = async (req, res) => {
   try {
-    const { category_id, name, sku, description, cost_price, selling_price, stock_quantity } = req.body;
+    const result = await pool.query(
+      `${PRODUCT_SELECT} WHERE p.sku = $1 GROUP BY p.id, c.name`,
+      [req.params.sku]
+    );
 
-    // validation
+    if (result.rows.length === 0) {
+      return res.status(404).json({ message: 'Product not found' });
+    }
+
+    res.json(result.rows[0]);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Creates the product. If warehouse_id and quantity are sent,
+// it also adds the opening stock. Both happen together or not at all.
+export const createProduct = async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const {
+      category_id, warehouse_id, name, sku, description,
+      cost_price, selling_price, quantity,
+    } = req.body || {};
+
     if (!name || !sku) {
       return res.status(400).json({ message: 'name and sku are required' });
     }
     if (cost_price < 0 || selling_price < 0) {
       return res.status(400).json({ message: 'prices cannot be negative' });
     }
+    if (quantity !== undefined && (!Number.isInteger(quantity) || quantity < 0)) {
+      return res.status(400).json({ message: 'quantity must be a whole number, 0 or more' });
+    }
+    if (quantity > 0 && !warehouse_id) {
+      return res.status(400).json({ message: 'warehouse_id is required when quantity is sent' });
+    }
 
-    const result = await pool.query(
-      `INSERT INTO products
-         (category_id, name, sku, description, cost_price, selling_price, stock_quantity)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+    await client.query('BEGIN');
+
+    const product = await client.query(
+      `INSERT INTO products (category_id, name, sku, description, cost_price, selling_price)
+       VALUES ($1, $2, $3, $4, $5, $6)
        RETURNING *`,
-      [category_id, name, sku, description, cost_price, selling_price, stock_quantity ?? 0]
+      [category_id || null, name, sku, description || null, cost_price, selling_price]
     );
 
-    res.status(201).json(result.rows[0]);
+    if (warehouse_id && quantity > 0) {
+      await client.query(
+        `INSERT INTO stock (product_id, warehouse_id, quantity)
+         VALUES ($1, $2, $3)`,
+        [product.rows[0].id, warehouse_id, quantity]
+      );
+    }
+
+    await client.query('COMMIT');
+    res.status(201).json(product.rows[0]);
   } catch (error) {
+    await client.query('ROLLBACK');
     if (error.code === '23505') {
       return res.status(409).json({ message: 'SKU already exists' });
     }
+    if (error.code === '23503') {
+      return res.status(400).json({ message: 'Category or warehouse does not exist' });
+    }
     res.status(500).json({ message: error.message });
+  } finally {
+    client.release();
   }
 };
 
-
-//put request to update a product by id
 export const updateProduct = async (req, res) => {
   try {
     const { id } = req.params;
-    const { category_id, name, sku, description, cost_price, selling_price, stock_quantity } = req.body;
+    const { category_id, name, sku, description, cost_price, selling_price } = req.body || {};
 
     if (!name || !sku) {
       return res.status(400).json({ message: 'name and sku are required' });
     }
-    if (cost_price < 0 || selling_price < 0 || stock_quantity < 0) {
-      return res.status(400).json({ message: 'prices and stock cannot be negative' });
+    if (cost_price < 0 || selling_price < 0) {
+      return res.status(400).json({ message: 'prices cannot be negative' });
     }
 
     const result = await pool.query(
@@ -91,11 +131,10 @@ export const updateProduct = async (req, res) => {
            description = $4,
            cost_price = $5,
            selling_price = $6,
-           stock_quantity = $7,
            updated_at = NOW()
-       WHERE id = $8
+       WHERE id = $7
        RETURNING *`,
-      [category_id, name, sku, description, cost_price, selling_price, stock_quantity, id]
+      [category_id || null, name, sku, description || null, cost_price, selling_price, id]
     );
 
     if (result.rows.length === 0) {
@@ -107,12 +146,12 @@ export const updateProduct = async (req, res) => {
     if (error.code === '23505') {
       return res.status(409).json({ message: 'SKU already exists' });
     }
+    if (error.code === '23503') {
+      return res.status(400).json({ message: 'Category does not exist' });
+    }
     res.status(500).json({ message: error.message });
   }
 };
-
-
-//delete product by id
 
 export const deleteProduct = async (req, res) => {
   try {
@@ -127,6 +166,9 @@ export const deleteProduct = async (req, res) => {
 
     res.json({ message: 'Product deleted' });
   } catch (error) {
+    if (error.code === '23503') {
+      return res.status(409).json({ message: 'Product has stock records and cannot be deleted' });
+    }
     res.status(500).json({ message: error.message });
   }
 };

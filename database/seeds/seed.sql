@@ -1,5 +1,5 @@
 
-//products catagory.
+//products catgory.
 INSERT INTO categories (name) VALUES
   ('Electronics'),
   ('Stationery'),
@@ -19,3 +19,12 @@ INSERT INTO products (category_id, name, sku, cost_price, selling_price, stock_q
   INSERT INTO warehouses (name, code, address) VALUES
   ('Main Warehouse', 'MAIN', 'Head office'),
   ('Shop Floor', 'SHOP', 'Front shop');
+
+
+
+//Stocks 
+INSERT INTO stock (product_id, warehouse_id, quantity)
+SELECT p.id, w.id, p.stock_quantity
+FROM products p
+JOIN warehouses w ON w.code = 'MAIN'
+WHERE p.stock_quantity > 0;
