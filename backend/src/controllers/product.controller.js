@@ -13,8 +13,8 @@ const PRODUCT_SELECT = `
 export const getProducts = async (req, res) => {
   try {
     const result = await pool.query(
-      `${PRODUCT_SELECT} GROUP BY p.id, c.name ORDER BY p.id`
-    );
+  `${PRODUCT_SELECT} WHERE p.is_active = true GROUP BY p.id, c.name ORDER BY p.id`
+);
     res.json(result.rows);
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -24,7 +24,7 @@ export const getProducts = async (req, res) => {
 export const getProductById = async (req, res) => {
   try {
     const result = await pool.query(
-      `${PRODUCT_SELECT} WHERE p.id = $1 GROUP BY p.id, c.name`,
+     `${PRODUCT_SELECT} WHERE p.id = $1 AND p.is_active = true GROUP BY p.id, c.name`,
       [req.params.id]
     );
 
@@ -41,7 +41,7 @@ export const getProductById = async (req, res) => {
 export const getProductBySku = async (req, res) => {
   try {
     const result = await pool.query(
-      `${PRODUCT_SELECT} WHERE p.sku = $1 GROUP BY p.id, c.name`,
+     `${PRODUCT_SELECT} WHERE p.sku = $1 AND p.is_active = true GROUP BY p.id, c.name`,
       [req.params.sku]
     );
 
@@ -153,10 +153,14 @@ export const updateProduct = async (req, res) => {
   }
 };
 
+// Soft delete: the row stays, it is only hidden
 export const deleteProduct = async (req, res) => {
   try {
     const result = await pool.query(
-      'DELETE FROM products WHERE id = $1 RETURNING id',
+      `UPDATE products
+       SET is_active = false, updated_at = NOW()
+       WHERE id = $1 AND is_active = true
+       RETURNING id`,
       [req.params.id]
     );
 
@@ -166,9 +170,6 @@ export const deleteProduct = async (req, res) => {
 
     res.json({ message: 'Product deleted' });
   } catch (error) {
-    if (error.code === '23503') {
-      return res.status(409).json({ message: 'Product has stock records and cannot be deleted' });
-    }
     res.status(500).json({ message: error.message });
   }
 };

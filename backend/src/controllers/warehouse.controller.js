@@ -88,9 +88,23 @@ export const updateWarehouse = async (req, res) => {
 
 
 
-// Soft delete: the row stays, it is only hidden
+// Soft delete, but only when the store has no stock left
 export const deleteWarehouse = async (req, res) => {
   try {
+    const stock = await pool.query(
+      `SELECT COALESCE(SUM(s.quantity), 0)::int AS total
+       FROM stock s
+       JOIN products p ON p.id = s.product_id
+       WHERE s.warehouse_id = $1 AND p.is_active = true`,
+      [req.params.id]
+    );
+
+    if (stock.rows[0].total > 0) {
+      return res.status(409).json({
+        message: 'Store still has stock. Move or remove the stock first.',
+      });
+    }
+
     const result = await pool.query(
       `UPDATE warehouses
        SET is_active = false, updated_at = NOW()
