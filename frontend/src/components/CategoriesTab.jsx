@@ -6,7 +6,10 @@ export default function CategoriesTab() {
   const [name, setName] = useState('');
   const [error, setError] = useState('');
 
-  // Load the list from the backend
+  // Edit mode: which row is being edited, and the new text
+  const [editingId, setEditingId] = useState(null);
+  const [editName, setEditName] = useState('');
+
   const load = async () => {
     try {
       const res = await api.get('/categories');
@@ -16,7 +19,7 @@ export default function CategoriesTab() {
     }
   };
 
-  // Runs when the user clicks Add
+  // ---------- Add ----------
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -29,7 +32,42 @@ export default function CategoriesTab() {
     }
   };
 
-  // Load the list when this tab opens
+  // ---------- Edit ----------
+  const startEdit = (category) => {
+    setError('');
+    setEditingId(category.id);
+    setEditName(category.name);
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setEditName('');
+  };
+
+  const saveEdit = async (id) => {
+    setError('');
+    try {
+      await api.put(`/categories/${id}`, { name: editName });
+      cancelEdit();
+      load();
+    } catch (err) {
+      setError(err.response?.data?.message || err.message);
+    }
+  };
+
+  // ---------- Delete ----------
+  const handleDelete = async (category) => {
+    if (!window.confirm(`Delete "${category.name}"?`)) return;
+
+    setError('');
+    try {
+      await api.delete(`/categories/${category.id}`);
+      load();
+    } catch (err) {
+      setError(err.response?.data?.message || err.message);
+    }
+  };
+
   useEffect(() => {
     load();
   }, []);
@@ -51,7 +89,24 @@ export default function CategoriesTab() {
 
       <ul>
         {categories.map((c) => (
-          <li key={c.id}>{c.name}</li>
+          <li key={c.id} style={{ marginBottom: 6 }}>
+            {editingId === c.id ? (
+              <>
+                <input
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                />
+                <button onClick={() => saveEdit(c.id)}>Save</button>
+                <button onClick={cancelEdit}>Cancel</button>
+              </>
+            ) : (
+              <>
+                {c.name}{' '}
+                <button onClick={() => startEdit(c)}>Edit</button>
+                <button onClick={() => handleDelete(c)}>Delete</button>
+              </>
+            )}
+          </li>
         ))}
       </ul>
     </div>
