@@ -87,10 +87,16 @@ export const createProduct = async (req, res) => {
       [category_id || null, name, sku, description || null, cost_price, selling_price]
     );
 
-    if (warehouse_id && quantity > 0) {
+       if (warehouse_id && quantity > 0) {
       await client.query(
         `INSERT INTO stock (product_id, warehouse_id, quantity)
          VALUES ($1, $2, $3)`,
+        [product.rows[0].id, warehouse_id, quantity]
+      );
+
+      await client.query(
+        `INSERT INTO stock_movements (product_id, warehouse_id, quantity_change, type, reason)
+         VALUES ($1, $2, $3, 'opening', 'Opening stock')`,
         [product.rows[0].id, warehouse_id, quantity]
       );
     }

@@ -1,9 +1,12 @@
 import pool from '../db/index.js';
 
-// Add stock to a warehouse (creates the row if missing, otherwise adds)
+
+// Add stock. If the row exists, it adds to the old quantity.
+// The stock change and the history record happen together.
 export const addStock = async (req, res) => {
+  const client = await pool.connect();
   try {
-    const { product_id, warehouse_id, quantity } = req.body || {};
+    const { product_id, warehouse_id, quantity, reason } = req.body || {};
 
     if (!product_id || !warehouse_id || !Number.isInteger(quantity) || quantity <= 0) {
       return res.status(400).json({
@@ -11,7 +14,9 @@ export const addStock = async (req, res) => {
       });
     }
 
-    const result = await pool.query(
+    await client.query('BEGIN');
+
+    const result = await client.query(
       `INSERT INTO stock (product_id, warehouse_id, quantity)
        VALUES ($1, $2, $3)
        ON CONFLICT (product_id, warehouse_id)
@@ -21,15 +26,24 @@ export const addStock = async (req, res) => {
       [product_id, warehouse_id, quantity]
     );
 
+    await client.query(
+      `INSERT INTO stock_movements (product_id, warehouse_id, quantity_change, type, reason)
+       VALUES ($1, $2, $3, 'add', $4)`,
+      [product_id, warehouse_id, quantity, (reason && reason.trim()) || 'Stock added']
+    );
+
+    await client.query('COMMIT');
     res.status(201).json(result.rows[0]);
   } catch (error) {
+    await client.query('ROLLBACK');
     if (error.code === '23503') {
       return res.status(400).json({ message: 'Product or warehouse does not exist' });
     }
     res.status(500).json({ message: error.message });
+  } finally {
+    client.release();
   }
 };
-
 // All stock rows (every product in every warehouse)
 export const getAllStock = async (req, res) => {
   try {
@@ -249,5 +263,33 @@ export const transferStock = async (req, res) => {
     res.status(500).json({ message: error.message });
   } finally {
     client.release();
+  }
+};
+
+
+// List of every stock change, newest first.
+// Optional filters: ?product_id=1&warehouse_id=2&limit=100
+export const getMovements = async (req, res) => {
+  try {
+    const productId = req.query.product_id ? Number(req.query.product_id) : null;
+    const warehouseId = req.query.warehouse_id ? Number(req.query.warehouse_id) : null;
+    const limit = Math.min(Number(req.query.limit) || 100, 500);
+
+    const result = await pool.query(
+      `SELECT m.id, m.created_at, p.sku, p.name AS product,
+              w.code AS warehouse, m.quantity_change, m.type, m.reason
+       FROM stock_movements m
+       JOIN products p ON p.id = m.product_id
+       JOIN warehouses w ON w.id = m.warehouse_id
+       WHERE ($1::int IS NULL OR m.product_id = $1)
+         AND ($2::int IS NULL OR m.warehouse_id = $2)
+       ORDER BY m.created_at DESC, m.id DESC
+       LIMIT $3`,
+      [productId, warehouseId, limit]
+    );
+
+    res.json(result.rows);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
   }
 };

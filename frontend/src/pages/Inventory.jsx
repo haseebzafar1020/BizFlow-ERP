@@ -3,12 +3,14 @@ import CategoriesTab from '../components/CategoriesTab';
 import StoresTab from '../components/StoresTab';
 import ProductsTab from '../components/ProductsTab';
 import StockTab from '../components/StockTab';
+import HistoryTab from '../components/HistoryTab';
 
 const tabs = [
   { id: 'products', label: 'Products' },
   { id: 'categories', label: 'Categories' },
   { id: 'stores', label: 'Stores' },
-   { id: 'stock', label: 'Stock' },
+  { id: 'stock', label: 'Stock' },
+  { id: 'history', label: 'History' },
 ];
 
 export default function Inventory() {
@@ -40,6 +42,7 @@ export default function Inventory() {
       {activeTab === 'categories' && <CategoriesTab />}
       {activeTab === 'stores' && <StoresTab />}
       {activeTab === 'stock' && <StockTab />}
+      {activeTab === 'history' && <HistoryTab />}
     </div>
   );
 }
