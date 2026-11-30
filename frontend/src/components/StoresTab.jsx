@@ -8,7 +8,10 @@ export default function StoresTab() {
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState('');
 
-  // Load the list from the backend
+  // Edit mode: which row is being edited, and its new values
+  const [editingId, setEditingId] = useState(null);
+  const [editForm, setEditForm] = useState(emptyForm);
+
   const load = async () => {
     try {
       const res = await api.get('/warehouses');
@@ -18,13 +21,11 @@ export default function StoresTab() {
     }
   };
 
-  // One handler for all three inputs.
-  // The input "name" must match the key in the form.
+  // ---------- Add ----------
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
 
-  // Runs when the user clicks Add
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -37,7 +38,50 @@ export default function StoresTab() {
     }
   };
 
-  // Load the list when this tab opens
+  // ---------- Edit ----------
+  const startEdit = (store) => {
+    setError('');
+    setEditingId(store.id);
+    setEditForm({
+      name: store.name,
+      code: store.code,
+      address: store.address || '',
+    });
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setEditForm(emptyForm);
+  };
+
+  const handleEditChange = (e) => {
+    setEditForm({ ...editForm, [e.target.name]: e.target.value });
+  };
+
+  const saveEdit = async (id) => {
+    setError('');
+    try {
+      await api.put(`/warehouses/${id}`, editForm);
+      cancelEdit();
+      load();
+    } catch (err) {
+      setError(err.response?.data?.message || err.message);
+    }
+  };
+
+  // ---------- Delete ----------
+  const handleDelete = async (store) => {
+    if (!window.confirm(`Delete store "${store.name}"?`)) return;
+
+    setError('');
+    try {
+      await api.delete(`/warehouses/${store.id}`);
+      load();
+    } catch (err) {
+      setError(err.response?.data?.message || err.message);
+    }
+  };
+
   useEffect(() => {
     load();
   }, []);
@@ -72,8 +116,38 @@ export default function StoresTab() {
 
       <ul>
         {stores.map((s) => (
-          <li key={s.id}>
-            {s.code} - {s.name}
+          <li key={s.id} style={{ marginBottom: 8 }}>
+            {editingId === s.id ? (
+              <>
+                <input
+                  name="name"
+                  placeholder="Store name"
+                  value={editForm.name}
+                  onChange={handleEditChange}
+                />
+                <input
+                  name="code"
+                  placeholder="Code"
+                  value={editForm.code}
+                  onChange={handleEditChange}
+                />
+                <input
+                  name="address"
+                  placeholder="Address"
+                  value={editForm.address}
+                  onChange={handleEditChange}
+                />
+                <button onClick={() => saveEdit(s.id)}>Save</button>
+                <button onClick={cancelEdit}>Cancel</button>
+              </>
+            ) : (
+              <>
+                {s.code} - {s.name}
+                {s.address ? ` (${s.address})` : ''}{' '}
+                <button onClick={() => startEdit(s)}>Edit</button>
+                <button onClick={() => handleDelete(s)}>Delete</button>
+              </>
+            )}
           </li>
         ))}
       </ul>
