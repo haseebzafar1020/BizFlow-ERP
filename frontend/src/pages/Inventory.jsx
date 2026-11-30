@@ -1,6 +1,16 @@
 import { useEffect, useState } from 'react';
 import api from '../api/client';
 
+const emptyProduct = {
+  category_id: '',
+  warehouse_id: '',
+  name: '',
+  sku: '',
+  cost_price: '',
+  selling_price: '',
+  quantity: '',
+};
+
 export default function Inventory() {
   // ---------- Categories ----------
   const [categories, setCategories] = useState([]);
@@ -28,7 +38,7 @@ export default function Inventory() {
     }
   };
 
-  // ---------- Stores (warehouses) ----------
+  // ---------- Stores ----------
   const [warehouses, setWarehouses] = useState([]);
   const [storeForm, setStoreForm] = useState({ name: '', code: '', address: '' });
   const [storeError, setStoreError] = useState('');
@@ -42,7 +52,6 @@ export default function Inventory() {
     }
   };
 
-  // One handler for all three inputs. The input "name" must match the key.
   const handleStoreChange = (e) => {
     setStoreForm({ ...storeForm, [e.target.name]: e.target.value });
   };
@@ -59,10 +68,58 @@ export default function Inventory() {
     }
   };
 
-  // Load both lists when the page opens
+  // ---------- Products ----------
+  const [products, setProducts] = useState([]);
+  const [productForm, setProductForm] = useState(emptyProduct);
+  const [productError, setProductError] = useState('');
+
+  const loadProducts = async () => {
+    try {
+      const res = await api.get('/products');
+      setProducts(res.data);
+    } catch (err) {
+      setProductError(err.message);
+    }
+  };
+
+  const handleProductChange = (e) => {
+    setProductForm({ ...productForm, [e.target.name]: e.target.value });
+  };
+
+  const handleProductSubmit = async (e) => {
+    e.preventDefault();
+    setProductError('');
+
+    if (!productForm.category_id || !productForm.warehouse_id) {
+      setProductError('Please select a category and a store');
+      return;
+    }
+
+    // Inputs give text. The backend needs numbers.
+    const body = {
+      category_id: Number(productForm.category_id),
+      warehouse_id: Number(productForm.warehouse_id),
+      name: productForm.name,
+      sku: productForm.sku,
+      cost_price: Number(productForm.cost_price),
+      selling_price: Number(productForm.selling_price),
+      quantity: Number(productForm.quantity) || 0,
+    };
+
+    try {
+      await api.post('/products', body);
+      setProductForm(emptyProduct);
+      loadProducts();
+    } catch (err) {
+      setProductError(err.response?.data?.message || err.message);
+    }
+  };
+
+  // Load everything when the page opens
   useEffect(() => {
     loadCategories();
     loadWarehouses();
+    loadProducts();
   }, []);
 
   return (
@@ -90,27 +147,9 @@ export default function Inventory() {
       {/* Stores */}
       <h2>Stores</h2>
       <form onSubmit={handleStoreSubmit}>
-        <input
-          type="text"
-          name="name"
-          placeholder="Store name"
-          value={storeForm.name}
-          onChange={handleStoreChange}
-        />
-        <input
-          type="text"
-          name="code"
-          placeholder="Code (example: MAIN)"
-          value={storeForm.code}
-          onChange={handleStoreChange}
-        />
-        <input
-          type="text"
-          name="address"
-          placeholder="Address (optional)"
-          value={storeForm.address}
-          onChange={handleStoreChange}
-        />
+        <input name="name" placeholder="Store name" value={storeForm.name} onChange={handleStoreChange} />
+        <input name="code" placeholder="Code (example: MAIN)" value={storeForm.code} onChange={handleStoreChange} />
+        <input name="address" placeholder="Address (optional)" value={storeForm.address} onChange={handleStoreChange} />
         <button type="submit">Add</button>
       </form>
       {storeError && <p style={{ color: 'red' }}>{storeError}</p>}
@@ -121,6 +160,59 @@ export default function Inventory() {
           </li>
         ))}
       </ul>
+
+      {/* Products */}
+      <h2>Add Product</h2>
+      <form onSubmit={handleProductSubmit} style={{ display: 'grid', gap: 8, maxWidth: 400 }}>
+        <select name="category_id" value={productForm.category_id} onChange={handleProductChange}>
+          <option value="">Select category</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>{c.name}</option>
+          ))}
+        </select>
+
+        <select name="warehouse_id" value={productForm.warehouse_id} onChange={handleProductChange}>
+          <option value="">Select store</option>
+          {warehouses.map((w) => (
+            <option key={w.id} value={w.id}>{w.code} - {w.name}</option>
+          ))}
+        </select>
+
+        <input name="name" placeholder="Product name" value={productForm.name} onChange={handleProductChange} />
+        <input name="sku" placeholder="SKU (example: KEY-001)" value={productForm.sku} onChange={handleProductChange} />
+        <input name="cost_price" type="number" step="0.01" placeholder="Cost price" value={productForm.cost_price} onChange={handleProductChange} />
+        <input name="selling_price" type="number" step="0.01" placeholder="Selling price" value={productForm.selling_price} onChange={handleProductChange} />
+        <input name="quantity" type="number" placeholder="Opening quantity" value={productForm.quantity} onChange={handleProductChange} />
+
+        <button type="submit">Save Product</button>
+      </form>
+      {productError && <p style={{ color: 'red' }}>{productError}</p>}
+
+      <h2>Products</h2>
+      <table border="1" cellPadding="6" style={{ borderCollapse: 'collapse' }}>
+        <thead>
+          <tr>
+            <th>SKU</th>
+            <th>Name</th>
+            <th>Category</th>
+            <th>Cost</th>
+            <th>Selling</th>
+            <th>Total stock</th>
+          </tr>
+        </thead>
+        <tbody>
+          {products.map((p) => (
+            <tr key={p.id}>
+              <td>{p.sku}</td>
+              <td>{p.name}</td>
+              <td>{p.category}</td>
+              <td>{p.cost_price}</td>
+              <td>{p.selling_price}</td>
+              <td>{p.total_stock}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
