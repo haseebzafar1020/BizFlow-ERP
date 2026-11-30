@@ -1,15 +1,16 @@
 import { useState } from 'react';
 import CategoriesTab from '../components/CategoriesTab';
 import StoresTab from '../components/StoresTab';
+import ProductsTab from '../components/ProductsTab';
 
 const tabs = [
+  { id: 'products', label: 'Products' },
   { id: 'categories', label: 'Categories' },
   { id: 'stores', label: 'Stores' },
 ];
 
 export default function Inventory() {
-  const [activeTab, setActiveTab] = useState('categories');
-
+  const [activeTab, setActiveTab] = useState('products');
 
   return (
     <div style={{ padding: 20 }}>
@@ -33,6 +34,7 @@ export default function Inventory() {
         ))}
       </div>
 
+      {activeTab === 'products' && <ProductsTab />}
       {activeTab === 'categories' && <CategoriesTab />}
       {activeTab === 'stores' && <StoresTab />}
     </div>
