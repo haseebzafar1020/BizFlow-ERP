@@ -3,6 +3,13 @@ import api from '../api/client';
 
 const emptyAddForm = { product_id: '', warehouse_id: '', quantity: '' };
 const emptyAdjustForm = { product_id: '', warehouse_id: '', new_quantity: '', reason: '' };
+const emptyTransferForm = {
+  product_id: '',
+  from_warehouse_id: '',
+  to_warehouse_id: '',
+  quantity: '',
+  note: '',
+};
 
 export default function StockTab() {
   const [stockRows, setStockRows] = useState([]);
@@ -11,11 +18,9 @@ export default function StockTab() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
-  // Add Stock form
   const [addForm, setAddForm] = useState(emptyAddForm);
-
-  // Adjust Stock form
   const [adjustForm, setAdjustForm] = useState(emptyAdjustForm);
+  const [transferForm, setTransferForm] = useState(emptyTransferForm);
 
   const loadStock = async () => {
     try {
@@ -106,6 +111,47 @@ export default function StockTab() {
     }
   };
 
+  // ---------- Transfer Stock ----------
+  const handleTransferChange = (e) => {
+    setTransferForm({ ...transferForm, [e.target.name]: e.target.value });
+  };
+
+  // How many pieces the "from" store has (shown under the form)
+  const availableInFromStore = stockRows.find(
+    (s) =>
+      String(s.product_id) === String(transferForm.product_id) &&
+      String(s.warehouse_id) === String(transferForm.from_warehouse_id)
+  )?.quantity;
+
+  const handleTransferSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setMessage('');
+
+    if (!transferForm.product_id || !transferForm.from_warehouse_id || !transferForm.to_warehouse_id) {
+      setError('Please select a product, a From store and a To store');
+      return;
+    }
+
+    try {
+      const res = await api.post('/stock/transfer', {
+        product_id: Number(transferForm.product_id),
+        from_warehouse_id: Number(transferForm.from_warehouse_id),
+        to_warehouse_id: Number(transferForm.to_warehouse_id),
+        quantity: Number(transferForm.quantity),
+        note: transferForm.note,
+      });
+
+      setMessage(
+        `Transferred ${res.data.quantity}. From store now: ${res.data.from.quantity}, To store now: ${res.data.to.quantity}`
+      );
+      setTransferForm(emptyTransferForm);
+      loadStock();
+    } catch (err) {
+      setError(err.response?.data?.message || err.message);
+    }
+  };
+
   useEffect(() => {
     loadStock();
     loadDropdowns();
@@ -190,6 +236,72 @@ export default function StockTab() {
         />
 
         <button type="submit">Adjust Stock</button>
+      </form>
+
+      {/* ---------- Transfer Stock ---------- */}
+      <h2>Transfer Stock</h2>
+      <p style={{ margin: 0, color: '#555' }}>
+        Move quantity from one store to another. The total stays the same.
+      </p>
+      <form onSubmit={handleTransferSubmit} style={{ display: 'grid', gap: 8, maxWidth: 400 }}>
+        <select name="product_id" value={transferForm.product_id} onChange={handleTransferChange}>
+          <option value="">Select product</option>
+          {products.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.sku} - {p.name}
+            </option>
+          ))}
+        </select>
+
+        <select
+          name="from_warehouse_id"
+          value={transferForm.from_warehouse_id}
+          onChange={handleTransferChange}
+        >
+          <option value="">From store</option>
+          {stores.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.code} - {s.name}
+            </option>
+          ))}
+        </select>
+
+        {transferForm.product_id && transferForm.from_warehouse_id && (
+          <small>Available in From store: {availableInFromStore ?? 0}</small>
+        )}
+
+        <select
+          name="to_warehouse_id"
+          value={transferForm.to_warehouse_id}
+          onChange={handleTransferChange}
+        >
+          <option value="">To store</option>
+          {stores
+            .filter((s) => String(s.id) !== String(transferForm.from_warehouse_id))
+            .map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.code} - {s.name}
+              </option>
+            ))}
+        </select>
+
+        <input
+          name="quantity"
+          type="number"
+          min="1"
+          placeholder="Quantity to transfer"
+          value={transferForm.quantity}
+          onChange={handleTransferChange}
+        />
+
+        <input
+          name="note"
+          placeholder="Note (optional)"
+          value={transferForm.note}
+          onChange={handleTransferChange}
+        />
+
+        <button type="submit">Transfer Stock</button>
       </form>
 
       {/* ---------- Stock table ---------- */}
