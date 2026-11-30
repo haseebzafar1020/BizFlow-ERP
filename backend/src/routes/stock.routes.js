@@ -5,7 +5,9 @@ import {
   getStockByWarehouse,
   getStockByProduct,
   adjustStock,
+  transferStock,
 } from '../controllers/stock.controller.js';
+
 
 
 const router = Router();
@@ -15,4 +17,5 @@ router.post('/', addStock);
 router.get('/warehouse/:warehouseId', getStockByWarehouse);
 router.get('/product/:productId', getStockByProduct);
 router.post('/adjust', adjustStock);
+router.post('/transfer', transferStock);
 export default router;

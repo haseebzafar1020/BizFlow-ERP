@@ -154,3 +154,100 @@ export const adjustStock = async (req, res) => {
     client.release();
   }
 };
+
+// Move quantity from one store to another.
+// Both changes and both history records happen together or not at all.
+export const transferStock = async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const { product_id, from_warehouse_id, to_warehouse_id, quantity, note } = req.body || {};
+
+    if (!product_id || !from_warehouse_id || !to_warehouse_id) {
+      return res.status(400).json({
+        message: 'product_id, from_warehouse_id and to_warehouse_id are required',
+      });
+    }
+    if (from_warehouse_id === to_warehouse_id) {
+      return res.status(400).json({ message: 'From and To store must be different' });
+    }
+    if (!Number.isInteger(quantity) || quantity <= 0) {
+      return res.status(400).json({ message: 'quantity must be a positive whole number' });
+    }
+
+    await client.query('BEGIN');
+
+    // Both stores must exist and be active
+    const stores = await client.query(
+      `SELECT id FROM warehouses WHERE id = ANY($1) AND is_active = true`,
+      [[from_warehouse_id, to_warehouse_id]]
+    );
+    if (stores.rows.length !== 2) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ message: 'Store not found or not active' });
+    }
+
+    // Lock the source row and check there is enough stock
+    const source = await client.query(
+      `SELECT quantity FROM stock
+       WHERE product_id = $1 AND warehouse_id = $2
+       FOR UPDATE`,
+      [product_id, from_warehouse_id]
+    );
+
+    const available = source.rows.length ? source.rows[0].quantity : 0;
+    if (available < quantity) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        message: `Not enough stock. Available: ${available}`,
+      });
+    }
+
+    // Take from the source store
+    const from = await client.query(
+      `UPDATE stock SET quantity = quantity - $1, updated_at = NOW()
+       WHERE product_id = $2 AND warehouse_id = $3
+       RETURNING quantity`,
+      [quantity, product_id, from_warehouse_id]
+    );
+
+    // Add to the destination store (creates the row if missing)
+    const to = await client.query(
+      `INSERT INTO stock (product_id, warehouse_id, quantity)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (product_id, warehouse_id)
+       DO UPDATE SET quantity = stock.quantity + EXCLUDED.quantity,
+                     updated_at = NOW()
+       RETURNING quantity`,
+      [product_id, to_warehouse_id, quantity]
+    );
+
+    // Two history records
+    await client.query(
+      `INSERT INTO stock_movements (product_id, warehouse_id, quantity_change, type, reason)
+       VALUES ($1, $2, $3, 'transfer_out', $4)`,
+      [product_id, from_warehouse_id, -quantity, note || `Transfer to store ${to_warehouse_id}`]
+    );
+    await client.query(
+      `INSERT INTO stock_movements (product_id, warehouse_id, quantity_change, type, reason)
+       VALUES ($1, $2, $3, 'transfer_in', $4)`,
+      [product_id, to_warehouse_id, quantity, note || `Transfer from store ${from_warehouse_id}`]
+    );
+
+    await client.query('COMMIT');
+
+    res.json({
+      product_id,
+      quantity,
+      from: { warehouse_id: from_warehouse_id, quantity: from.rows[0].quantity },
+      to: { warehouse_id: to_warehouse_id, quantity: to.rows[0].quantity },
+    });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    if (error.code === '23503') {
+      return res.status(400).json({ message: 'Product or store does not exist' });
+    }
+    res.status(500).json({ message: error.message });
+  } finally {
+    client.release();
+  }
+};
