@@ -68,6 +68,20 @@ export default function Inventory() {
     }
   };
 
+  // ---------- Stock ----------
+  const [stockRows, setStockRows] = useState([]);
+  const [stockForm, setStockForm] = useState({ product_id: '', warehouse_id: '', quantity: '' });
+  const [stockError, setStockError] = useState('');
+
+  const loadStock = async () => {
+    try {
+      const res = await api.get('/stock');
+      setStockRows(res.data);
+    } catch (err) {
+      setStockError(err.message);
+    }
+  };
+
   // ---------- Products ----------
   const [products, setProducts] = useState([]);
   const [productForm, setProductForm] = useState(emptyProduct);
@@ -110,8 +124,37 @@ export default function Inventory() {
       await api.post('/products', body);
       setProductForm(emptyProduct);
       loadProducts();
+      loadStock();
     } catch (err) {
       setProductError(err.response?.data?.message || err.message);
+    }
+  };
+
+  // ---------- Stock handlers ----------
+  const handleStockChange = (e) => {
+    setStockForm({ ...stockForm, [e.target.name]: e.target.value });
+  };
+
+  const handleStockSubmit = async (e) => {
+    e.preventDefault();
+    setStockError('');
+
+    if (!stockForm.product_id || !stockForm.warehouse_id) {
+      setStockError('Please select a product and a store');
+      return;
+    }
+
+    try {
+      await api.post('/stock', {
+        product_id: Number(stockForm.product_id),
+        warehouse_id: Number(stockForm.warehouse_id),
+        quantity: Number(stockForm.quantity),
+      });
+      setStockForm({ product_id: '', warehouse_id: '', quantity: '' });
+      loadStock();
+      loadProducts(); // total stock changes too
+    } catch (err) {
+      setStockError(err.response?.data?.message || err.message);
     }
   };
 
@@ -120,6 +163,7 @@ export default function Inventory() {
     loadCategories();
     loadWarehouses();
     loadProducts();
+    loadStock();
   }, []);
 
   return (
@@ -161,7 +205,7 @@ export default function Inventory() {
         ))}
       </ul>
 
-      {/* Products */}
+      {/* Add Product */}
       <h2>Add Product</h2>
       <form onSubmit={handleProductSubmit} style={{ display: 'grid', gap: 8, maxWidth: 400 }}>
         <select name="category_id" value={productForm.category_id} onChange={handleProductChange}>
@@ -209,6 +253,58 @@ export default function Inventory() {
               <td>{p.cost_price}</td>
               <td>{p.selling_price}</td>
               <td>{p.total_stock}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {/* Add Stock */}
+      <h2>Add Stock</h2>
+      <form onSubmit={handleStockSubmit} style={{ display: 'grid', gap: 8, maxWidth: 400 }}>
+        <select name="product_id" value={stockForm.product_id} onChange={handleStockChange}>
+          <option value="">Select product</option>
+          {products.map((p) => (
+            <option key={p.id} value={p.id}>{p.sku} - {p.name}</option>
+          ))}
+        </select>
+
+        <select name="warehouse_id" value={stockForm.warehouse_id} onChange={handleStockChange}>
+          <option value="">Select store</option>
+          {warehouses.map((w) => (
+            <option key={w.id} value={w.id}>{w.code} - {w.name}</option>
+          ))}
+        </select>
+
+        <input
+          name="quantity"
+          type="number"
+          min="1"
+          placeholder="Quantity to add"
+          value={stockForm.quantity}
+          onChange={handleStockChange}
+        />
+
+        <button type="submit">Add Stock</button>
+      </form>
+      {stockError && <p style={{ color: 'red' }}>{stockError}</p>}
+
+      <h2>Stock by Store</h2>
+      <table border="1" cellPadding="6" style={{ borderCollapse: 'collapse' }}>
+        <thead>
+          <tr>
+            <th>SKU</th>
+            <th>Product</th>
+            <th>Store</th>
+            <th>Quantity</th>
+          </tr>
+        </thead>
+        <tbody>
+          {stockRows.map((s) => (
+            <tr key={s.id}>
+              <td>{s.sku}</td>
+              <td>{s.name}</td>
+              <td>{s.warehouse}</td>
+              <td>{s.quantity}</td>
             </tr>
           ))}
         </tbody>
