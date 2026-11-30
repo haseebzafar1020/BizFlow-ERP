@@ -18,7 +18,10 @@ export default function ProductsTab() {
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState('');
 
-  // Load the products table
+  // Edit mode: which row is being edited, and its new values
+  const [editingId, setEditingId] = useState(null);
+  const [editForm, setEditForm] = useState({});
+
   const loadProducts = async () => {
     try {
       const res = await api.get('/products');
@@ -28,7 +31,6 @@ export default function ProductsTab() {
     }
   };
 
-  // Load the lists for the two dropdowns
   const loadDropdowns = async () => {
     try {
       const [catRes, storeRes] = await Promise.all([
@@ -42,6 +44,7 @@ export default function ProductsTab() {
     }
   };
 
+  // ---------- Add ----------
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
@@ -55,7 +58,6 @@ export default function ProductsTab() {
       return;
     }
 
-    // Inputs give text. The backend needs numbers.
     const body = {
       category_id: Number(form.category_id),
       warehouse_id: Number(form.warehouse_id),
@@ -75,7 +77,60 @@ export default function ProductsTab() {
     }
   };
 
-  // Load everything when this tab opens
+  // ---------- Edit ----------
+  const startEdit = (p) => {
+    setError('');
+    setEditingId(p.id);
+    setEditForm({
+      category_id: p.category_id || '',
+      name: p.name,
+      sku: p.sku,
+      description: p.description || '',
+      cost_price: p.cost_price,
+      selling_price: p.selling_price,
+    });
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setEditForm({});
+  };
+
+  const handleEditChange = (e) => {
+    setEditForm({ ...editForm, [e.target.name]: e.target.value });
+  };
+
+  const saveEdit = async (id) => {
+    setError('');
+    try {
+      await api.put(`/products/${id}`, {
+        category_id: editForm.category_id ? Number(editForm.category_id) : null,
+        name: editForm.name,
+        sku: editForm.sku,
+        description: editForm.description,
+        cost_price: Number(editForm.cost_price),
+        selling_price: Number(editForm.selling_price),
+      });
+      cancelEdit();
+      loadProducts();
+    } catch (err) {
+      setError(err.response?.data?.message || err.message);
+    }
+  };
+
+  // ---------- Delete ----------
+  const handleDelete = async (p) => {
+    if (!window.confirm(`Delete product "${p.name}"?`)) return;
+
+    setError('');
+    try {
+      await api.delete(`/products/${p.id}`);
+      loadProducts();
+    } catch (err) {
+      setError(err.response?.data?.message || err.message);
+    }
+  };
+
   useEffect(() => {
     loadProducts();
     loadDropdowns();
@@ -145,19 +200,72 @@ export default function ProductsTab() {
             <th>Cost</th>
             <th>Selling</th>
             <th>Total stock</th>
+            <th>Actions</th>
           </tr>
         </thead>
         <tbody>
-          {products.map((p) => (
-            <tr key={p.id}>
-              <td>{p.sku}</td>
-              <td>{p.name}</td>
-              <td>{p.category}</td>
-              <td>{p.cost_price}</td>
-              <td>{p.selling_price}</td>
-              <td>{p.total_stock}</td>
-            </tr>
-          ))}
+          {products.map((p) =>
+            editingId === p.id ? (
+              <tr key={p.id}>
+                <td>
+                  <input name="sku" value={editForm.sku} onChange={handleEditChange} />
+                </td>
+                <td>
+                  <input name="name" value={editForm.name} onChange={handleEditChange} />
+                </td>
+                <td>
+                  <select
+                    name="category_id"
+                    value={editForm.category_id}
+                    onChange={handleEditChange}
+                  >
+                    <option value="">No category</option>
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+                <td>
+                  <input
+                    name="cost_price"
+                    type="number"
+                    step="0.01"
+                    value={editForm.cost_price}
+                    onChange={handleEditChange}
+                  />
+                </td>
+                <td>
+                  <input
+                    name="selling_price"
+                    type="number"
+                    step="0.01"
+                    value={editForm.selling_price}
+                    onChange={handleEditChange}
+                  />
+                </td>
+                <td>{p.total_stock}</td>
+                <td>
+                  <button onClick={() => saveEdit(p.id)}>Save</button>
+                  <button onClick={cancelEdit}>Cancel</button>
+                </td>
+              </tr>
+            ) : (
+              <tr key={p.id}>
+                <td>{p.sku}</td>
+                <td>{p.name}</td>
+                <td>{p.category}</td>
+                <td>{p.cost_price}</td>
+                <td>{p.selling_price}</td>
+                <td>{p.total_stock}</td>
+                <td>
+                  <button onClick={() => startEdit(p)}>Edit</button>
+                  <button onClick={() => handleDelete(p)}>Delete</button>
+                </td>
+              </tr>
+            )
+          )}
         </tbody>
       </table>
     </div>
