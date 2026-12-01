@@ -145,7 +145,7 @@ export default function StoresTab() {
                 {s.code} - {s.name}
                 {s.address ? ` (${s.address})` : ''}{' '}
                 <button onClick={() => startEdit(s)}>Edit</button>
-                <button onClick={() => handleDelete(s)}>Delete</button>
+               <button className="danger" onClick={() => handleDelete(s)}>Delete</button>
               </>
             )}
           </li>

@@ -18,6 +18,9 @@ export default function ProductsTab() {
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState('');
 
+  // Is the Add Product popup open?
+  const [showForm, setShowForm] = useState(false);
+
   // Edit mode: which row is being edited, and its new values
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState({});
@@ -42,6 +45,18 @@ export default function ProductsTab() {
     } catch (err) {
       setError(err.message);
     }
+  };
+
+  // ---------- Open and close the popup ----------
+  const openForm = () => {
+    setError('');
+    setForm(emptyForm);
+    setShowForm(true);
+  };
+
+  const closeForm = () => {
+    setError('');
+    setShowForm(false);
   };
 
   // ---------- Add ----------
@@ -71,6 +86,7 @@ export default function ProductsTab() {
     try {
       await api.post('/products', body);
       setForm(emptyForm);
+      setShowForm(false); // close the popup after saving
       loadProducts();
     } catch (err) {
       setError(err.response?.data?.message || err.message);
@@ -138,60 +154,17 @@ export default function ProductsTab() {
 
   return (
     <div>
-      <h2>Add Product</h2>
+      {/* Title and the Add Product button */}
+      <div className="page-header">
+        <h2>Products</h2>
+        <button onClick={openForm}>+ Add Product</button>
+      </div>
 
-      <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 8, maxWidth: 400 }}>
-        <select name="category_id" value={form.category_id} onChange={handleChange}>
-          <option value="">Select category</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
+      {/* Errors from the table (edit, delete). Add errors show inside the popup. */}
+      {error && !showForm && <p style={{ color: 'red' }}>{error}</p>}
 
-        <select name="warehouse_id" value={form.warehouse_id} onChange={handleChange}>
-          <option value="">Select store</option>
-          {stores.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.code} - {s.name}
-            </option>
-          ))}
-        </select>
-
-        <input name="name" placeholder="Product name" value={form.name} onChange={handleChange} />
-        <input name="sku" placeholder="SKU (example: KEY-001)" value={form.sku} onChange={handleChange} />
-        <input
-          name="cost_price"
-          type="number"
-          step="0.01"
-          placeholder="Cost price"
-          value={form.cost_price}
-          onChange={handleChange}
-        />
-        <input
-          name="selling_price"
-          type="number"
-          step="0.01"
-          placeholder="Selling price"
-          value={form.selling_price}
-          onChange={handleChange}
-        />
-        <input
-          name="quantity"
-          type="number"
-          placeholder="Opening quantity"
-          value={form.quantity}
-          onChange={handleChange}
-        />
-
-        <button type="submit">Save Product</button>
-      </form>
-
-      {error && <p style={{ color: 'red' }}>{error}</p>}
-
-      <h2>Products</h2>
-      <table border="1" cellPadding="6" style={{ borderCollapse: 'collapse' }}>
+      {/* ---------- Products table (always visible) ---------- */}
+      <table>
         <thead>
           <tr>
             <th>SKU</th>
@@ -248,7 +221,7 @@ export default function ProductsTab() {
                 <td>{p.total_stock}</td>
                 <td>
                   <button onClick={() => saveEdit(p.id)}>Save</button>
-                  <button onClick={cancelEdit}>Cancel</button>
+                  <button className="secondary" onClick={cancelEdit}>Cancel</button>
                 </td>
               </tr>
             ) : (
@@ -261,13 +234,82 @@ export default function ProductsTab() {
                 <td>{p.total_stock}</td>
                 <td>
                   <button onClick={() => startEdit(p)}>Edit</button>
-                  <button onClick={() => handleDelete(p)}>Delete</button>
+                  <button className="danger" onClick={() => handleDelete(p)}>Delete</button>
                 </td>
               </tr>
             )
           )}
+          {products.length === 0 && (
+            <tr>
+              <td colSpan="7">No products yet. Click "+ Add Product".</td>
+            </tr>
+          )}
         </tbody>
       </table>
+
+      {/* ---------- Add Product popup ---------- */}
+      {showForm && (
+        <div className="modal-backdrop" onClick={closeForm}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h2>Add Product</h2>
+
+            <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 8 }}>
+              <select name="category_id" value={form.category_id} onChange={handleChange}>
+                <option value="">Select category</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+
+              <select name="warehouse_id" value={form.warehouse_id} onChange={handleChange}>
+                <option value="">Select store</option>
+                {stores.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.code} - {s.name}
+                  </option>
+                ))}
+              </select>
+
+              <input name="name" placeholder="Product name" value={form.name} onChange={handleChange} />
+              <input name="sku" placeholder="SKU (example: KEY-001)" value={form.sku} onChange={handleChange} />
+              <input
+                name="cost_price"
+                type="number"
+                step="0.01"
+                placeholder="Cost price"
+                value={form.cost_price}
+                onChange={handleChange}
+              />
+              <input
+                name="selling_price"
+                type="number"
+                step="0.01"
+                placeholder="Selling price"
+                value={form.selling_price}
+                onChange={handleChange}
+              />
+              <input
+                name="quantity"
+                type="number"
+                placeholder="Opening quantity"
+                value={form.quantity}
+                onChange={handleChange}
+              />
+
+              {error && <p style={{ color: 'red', margin: 0 }}>{error}</p>}
+
+              <div className="modal-actions">
+                <button type="submit">Save Product</button>
+                <button type="button" className="secondary" onClick={closeForm}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -16,33 +16,28 @@ const tabs = [
 export default function Inventory() {
   const [activeTab, setActiveTab] = useState('products');
 
-  return (
-    <div style={{ padding: 20 }}>
-      <h1>Inventory</h1>
+return (
+  <>
+    <div className="tabs">
+      {tabs.map((t) => (
+        <button
+          key={t.id}
+          className={activeTab === t.id ? 'tab active' : 'tab'}
+          onClick={() => setActiveTab(t.id)}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
 
-      <div style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setActiveTab(t.id)}
-            style={{
-              padding: '8px 16px',
-              cursor: 'pointer',
-              border: '1px solid #888',
-              background: activeTab === t.id ? '#1f4e79' : 'white',
-              color: activeTab === t.id ? 'white' : 'black',
-            }}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
+    <div>
       {activeTab === 'products' && <ProductsTab />}
       {activeTab === 'categories' && <CategoriesTab />}
       {activeTab === 'stores' && <StoresTab />}
       {activeTab === 'stock' && <StockTab />}
       {activeTab === 'history' && <HistoryTab />}
     </div>
-  );
+  </>
+
+);
 }

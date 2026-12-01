@@ -103,7 +103,7 @@ export default function CategoriesTab() {
               <>
                 {c.name}{' '}
                 <button onClick={() => startEdit(c)}>Edit</button>
-                <button onClick={() => handleDelete(c)}>Delete</button>
+                <button className="danger" onClick={() => handleDelete(c)}>Delete</button>
               </>
             )}
           </li>
