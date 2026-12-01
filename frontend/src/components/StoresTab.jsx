@@ -8,6 +8,9 @@ export default function StoresTab() {
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState('');
 
+  // Is the Add Store popup open?
+  const [showForm, setShowForm] = useState(false);
+
   // Edit mode: which row is being edited, and its new values
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState(emptyForm);
@@ -21,6 +24,18 @@ export default function StoresTab() {
     }
   };
 
+  // ---------- Open and close the popup ----------
+  const openForm = () => {
+    setError('');
+    setForm(emptyForm);
+    setShowForm(true);
+  };
+
+  const closeForm = () => {
+    setError('');
+    setShowForm(false);
+  };
+
   // ---------- Add ----------
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -31,7 +46,7 @@ export default function StoresTab() {
     setError('');
     try {
       await api.post('/warehouses', form);
-      setForm(emptyForm);
+      setShowForm(false);
       load();
     } catch (err) {
       setError(err.response?.data?.message || err.message);
@@ -88,35 +103,18 @@ export default function StoresTab() {
 
   return (
     <div>
-      <h2>Stores</h2>
+      {/* Title and the Add button */}
+      <div className="page-header">
+        <h2>Stores</h2>
+        <button onClick={openForm}>+ Add Store</button>
+      </div>
 
-      <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 8, maxWidth: 400 }}>
-        <input
-          name="name"
-          placeholder="Store name"
-          value={form.name}
-          onChange={handleChange}
-        />
-        <input
-          name="code"
-          placeholder="Code (example: MAIN)"
-          value={form.code}
-          onChange={handleChange}
-        />
-        <input
-          name="address"
-          placeholder="Address (optional)"
-          value={form.address}
-          onChange={handleChange}
-        />
-        <button type="submit">Add Store</button>
-      </form>
+      {error && !showForm && <p style={{ color: 'red' }}>{error}</p>}
 
-      {error && <p style={{ color: 'red' }}>{error}</p>}
-
+      {/* ---------- List (always visible) ---------- */}
       <ul>
         {stores.map((s) => (
-          <li key={s.id} style={{ marginBottom: 8 }}>
+          <li key={s.id}>
             {editingId === s.id ? (
               <>
                 <input
@@ -138,19 +136,61 @@ export default function StoresTab() {
                   onChange={handleEditChange}
                 />
                 <button onClick={() => saveEdit(s.id)}>Save</button>
-                <button onClick={cancelEdit}>Cancel</button>
+                <button className="secondary" onClick={cancelEdit}>Cancel</button>
               </>
             ) : (
               <>
-                {s.code} - {s.name}
-                {s.address ? ` (${s.address})` : ''}{' '}
+                <span>
+                  {s.code} - {s.name}
+                  {s.address ? ` (${s.address})` : ''}
+                </span>
                 <button onClick={() => startEdit(s)}>Edit</button>
-               <button className="danger" onClick={() => handleDelete(s)}>Delete</button>
+                <button className="danger" onClick={() => handleDelete(s)}>Delete</button>
               </>
             )}
           </li>
         ))}
+        {stores.length === 0 && <li>No stores yet. Click "+ Add Store".</li>}
       </ul>
+
+      {/* ---------- Add Store popup ---------- */}
+      {showForm && (
+        <div className="modal-backdrop" onClick={closeForm}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h2>Add Store</h2>
+
+            <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 8 }}>
+              <input
+                name="name"
+                placeholder="Store name"
+                value={form.name}
+                onChange={handleChange}
+              />
+              <input
+                name="code"
+                placeholder="Code (example: MAIN)"
+                value={form.code}
+                onChange={handleChange}
+              />
+              <input
+                name="address"
+                placeholder="Address (optional)"
+                value={form.address}
+                onChange={handleChange}
+              />
+
+              {error && <p style={{ color: 'red', margin: 0 }}>{error}</p>}
+
+              <div className="modal-actions">
+                <button type="submit">Save Store</button>
+                <button type="button" className="secondary" onClick={closeForm}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
