@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import CategoriesTab from '../components/CategoriesTab';
-import StoresTab from '../components/StoresTab';
-import ProductsTab from '../components/ProductsTab';
-import StockTab from '../components/StockTab';
-import HistoryTab from '../components/HistoryTab';
+import CategoriesTab from '../components/inventory/CategoriesTab';
+import StoresTab from '../components/inventory/StoresTab';
+import ProductsTab from '../components/inventory/ProductsTab';
+import StockTab from '../components/inventory/StockTab';
+import HistoryTab from '../components/inventory/HistoryTab';
 
 const tabs = [
   { id: 'products', label: 'Products' },
@@ -16,28 +16,27 @@ const tabs = [
 export default function Inventory() {
   const [activeTab, setActiveTab] = useState('products');
 
-return (
-  <>
-    <div className="tabs">
-      {tabs.map((t) => (
-        <button
-          key={t.id}
-          className={activeTab === t.id ? 'tab active' : 'tab'}
-          onClick={() => setActiveTab(t.id)}
-        >
-          {t.label}
-        </button>
-      ))}
-    </div>
-
+  return (
     <div>
+      <h1>Inventory</h1>
+
+      <div className="tabs">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            className={activeTab === t.id ? 'tab active' : 'tab'}
+            onClick={() => setActiveTab(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
       {activeTab === 'products' && <ProductsTab />}
       {activeTab === 'categories' && <CategoriesTab />}
       {activeTab === 'stores' && <StoresTab />}
       {activeTab === 'stock' && <StockTab />}
       {activeTab === 'history' && <HistoryTab />}
     </div>
-  </>
-
-);
+  );
 }

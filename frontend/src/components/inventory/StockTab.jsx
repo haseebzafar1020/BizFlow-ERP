@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import api from '../api/client';
+import api from '../../api/client';
 
 const emptyAddForm = { product_id: '', warehouse_id: '', quantity: '' };
 const emptyAdjustForm = { product_id: '', warehouse_id: '', new_quantity: '', reason: '' };
