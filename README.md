@@ -1,114 +1,52 @@
-# My Project 
-
 # ERP System
 
-## Currently In Development 🚧
+A simple ERP built step by step to learn full-stack development.
 
-A simple ERP (Enterprise Resource Planning) application built step by step to learn full stack development.
+**Stack:** React (Vite) · Node.js + Express · PostgreSQL
 
-## Tech Stack
-
-- **Frontend:** React (planned)
-- **Backend:** Node.js, Express
-- **Database:** PostgreSQL
-
-## Project Structure
+## Project structure
 
 ```
 project/
-├── backend/        Express API
-│   └── src/
-│       ├── controllers/
-│       ├── db/
-│       ├── routes/
-│       ├── app.js
-│       └── index.js
-├── database/
-│   ├── migrations/ SQL files that create tables
-│   └── seeds/      SQL files that insert test data
-├── frontend/       React app (planned)
+├── backend/     Express API
+├── frontend/    React app
+├── database/    SQL migrations and seeds
 └── README.md
 ```
 
-## Setup
+Each folder has its own README with details.
 
-### 1. Database
+## Quick start
 
-1. Install PostgreSQL.
-2. Create the user and database (run as `postgres`):
-
-```sql
-CREATE USER erp_user WITH PASSWORD 'your_password';
-CREATE DATABASE erp_db OWNER erp_user;
-```
-
-3. Run the files in `database/migrations/` in number order, then `database/seeds/`.
-4. Give the user access to the tables:
-
-```sql
-GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO erp_user;
-GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO erp_user;
-```
-
-### 2. Backend
-
-```bash
-cd backend
-npm install
-```
-
-Create `backend/.env` (copy from `.env.sample`):
-
-```
-PORT=5000
-DATABASE_URL=postgresql://erp_user:your_password@localhost:5432/erp_db
-```
-
-Start the server:
-
-```bash
-npm run dev
-```
-
-Check it: open `http://localhost:5000/health/db`.
-
-## API Endpoints
-
-### Products
-
-| Method | URL | Description |
-| --- | --- | --- |
-| GET | `/api/products` | List all products |
-| GET | `/api/products/:id` | Get one product |
-| POST | `/api/products` | Create a product |
-| PUT | `/api/products/:id` | Update a product |
-| DELETE | `/api/products/:id` | Delete a product |
-
-Example body for POST and PUT:
-
-```json
-{
-  "category_id": 1,
-  "name": "Keyboard",
-  "sku": "KEY-001",
-  "cost_price": 15,
-  "selling_price": 24.99,
-  "stock_quantity": 30
-}
-```
+1. **Database:** create the database and run the SQL files (see `database/README.md`).
+2. **Backend:**
+   ```bash
+   cd backend
+   npm install
+   npm run dev
+   ```
+   API runs on http://localhost:5000
+3. **Frontend:**
+   ```bash
+   cd frontend
+   npm install
+   npm run dev
+   ```
+   App runs on http://localhost:5173
 
 ## Progress
 
-- [x] Database design (categories, products)
-- [x] Products API (CRUD)
-- [ ] Categories API
-- [ ] React frontend
-- [ ] Customers and suppliers
-- [ ] Sales and purchase orders
-- [ ] Invoices and reports
+| Module | Status |
+| --- | --- |
+| Inventory: categories, products, stores, stock, history | Done |
+| App layout: hamburger menu and sidebar | Done |
+| Customers and Suppliers | Coming next |
+| Sales orders | Planned |
+| Purchase orders | Planned |
+| Invoices and reports | Planned |
+| Login and roles | Planned |
 
 ## Notes
 
-- Never commit `.env`. Use `.env.sample` as the template.
-- Prices come back as strings from PostgreSQL (`NUMERIC` type). Convert them in the frontend.
-
+- Never commit `.env` (it has the database password). Use `.env.sample` as a template.
+- Deleting a product, store, customer or supplier is a soft delete (`is_active = false`), so old history is kept.

@@ -7,7 +7,7 @@ import {
   adjustStock,
   transferStock,
   getMovements,
-} from '../controllers/stock.controller.js';
+} from '../controllers/inventory/stock.controller.js';
 
 
 

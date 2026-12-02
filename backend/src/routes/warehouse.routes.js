@@ -5,7 +5,7 @@ import {
   createWarehouse,
   updateWarehouse,
   deleteWarehouse,
-} from '../controllers/warehouse.controller.js';
+} from '../controllers/inventory/warehouse.controller.js';
 
 const router = Router();
 

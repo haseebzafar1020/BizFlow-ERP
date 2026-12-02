@@ -1,4 +1,4 @@
-import pool from '../db/index.js';
+import pool from '../../db/index.js';
 // get warehouse 
 export const getWarehouses = async (req, res) => {
   try {
