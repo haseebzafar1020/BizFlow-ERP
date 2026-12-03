@@ -1,4 +1,4 @@
-import pool from '../../db/index.js';
+import pool from '../db/index.js';
 
 
 // Add stock. If the row exists, it adds to the old quantity.

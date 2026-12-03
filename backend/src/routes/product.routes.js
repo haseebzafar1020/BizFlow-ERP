@@ -6,7 +6,7 @@ import {
   createProduct,
   updateProduct,
   deleteProduct,
-} from '../controllers/inventory/product.controller.js';
+} from '../controllers/product.controller.js';
 
 const router = Router();
 

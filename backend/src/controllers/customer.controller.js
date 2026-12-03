@@ -1,0 +1,103 @@
+import pool from '../db/index.js';
+
+// GET /api/customers?search=ali
+export const getCustomers = async (req, res) => {
+  try {
+    const search = req.query.search ? req.query.search.trim() : null;
+    const result = await pool.query(
+      `SELECT * FROM customers
+       WHERE is_active = true
+         AND ($1::text IS NULL OR name ILIKE '%' || $1 || '%' OR phone ILIKE '%' || $1 || '%')
+       ORDER BY name`,
+      [search]
+    );
+    res.json(result.rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+// GET /api/customers/:id
+export const getCustomerById = async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT * FROM customers WHERE id = $1 AND is_active = true',
+      [req.params.id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Customer not found' });
+    }
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+// POST /api/customers
+export const createCustomer = async (req, res) => {
+  try {
+    const { name, phone, email, address } = req.body || {};
+    if (!name || !name.trim()) {
+      return res.status(400).json({ error: 'Name is required' });
+    }
+    const result = await pool.query(
+      `INSERT INTO customers (name, phone, email, address)
+       VALUES ($1, $2, $3, $4) RETURNING *`,
+      [name.trim(), phone || null, email || null, address || null]
+    );
+    res.status(201).json(result.rows[0]);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+// PUT /api/customers/:id
+export const updateCustomer = async (req, res) => {
+  try {
+    const { name, phone, email, address } = req.body || {};
+    if (!name || !name.trim()) {
+      return res.status(400).json({ error: 'Name is required' });
+    }
+    const result = await pool.query(
+      `UPDATE customers
+       SET name = $1, phone = $2, email = $3, address = $4, updated_at = NOW()
+       WHERE id = $5 AND is_active = true
+       RETURNING *`,
+      [name.trim(), phone || null, email || null, address || null, req.params.id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Customer not found' });
+    }
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};
+
+// DELETE /api/customers/:id  (soft delete)
+export const deleteCustomer = async (req, res) => {
+  try {
+    const found = await pool.query(
+      'SELECT name FROM customers WHERE id = $1 AND is_active = true',
+      [req.params.id]
+    );
+    if (found.rows.length === 0) {
+      return res.status(404).json({ error: 'Customer not found' });
+    }
+    if (found.rows[0].name === 'Walk-in Customer') {
+      return res.status(409).json({ error: 'Walk-in Customer cannot be deleted' });
+    }
+    await pool.query(
+      'UPDATE customers SET is_active = false, updated_at = NOW() WHERE id = $1',
+      [req.params.id]
+    );
+    res.json({ message: 'Customer deleted' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Server error' });
+  }
+};

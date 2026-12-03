@@ -6,7 +6,7 @@ import {
   createCategory,
   updateCategory,
   deleteCategory,
-} from '../controllers/inventory/category.controller.js';
+} from '../controllers/category.controller.js';
 
 const router = Router();
 

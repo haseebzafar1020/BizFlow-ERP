@@ -1,4 +1,4 @@
-import pool from '../../db/index.js';
+import pool from '../db/index.js';
 
 const PRODUCT_SELECT = `
   SELECT p.id, p.name, p.sku, p.description, p.category_id,
