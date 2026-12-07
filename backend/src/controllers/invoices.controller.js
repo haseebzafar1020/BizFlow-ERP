@@ -1,0 +1,347 @@
+import pool from '../db/index.js';
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const round2 = (n) => Math.round(n * 100) / 100;
+
+const computeStatus = (total, paid) =>
+  paid >= total ? 'paid' : paid > 0 ? 'partial' : 'unpaid';
+
+function handleError(res, err) {
+  if (err instanceof HttpError) {
+    return res.status(err.status).json({ error: err.message });
+  }
+  console.error(err);
+  return res.status(500).json({ error: 'Server error' });
+}
+
+// ---------------------------------------------------------
+// POST /api/invoices
+// ---------------------------------------------------------
+export async function createInvoice(req, res) {
+  const { customer_id, warehouse_id, items, amount_paid = 0, note } = req.body;
+
+  if (!customer_id || !warehouse_id || !Array.isArray(items) || items.length === 0) {
+    return res
+      .status(400)
+      .json({ error: 'customer_id, warehouse_id and at least one item are required' });
+  }
+
+  const paid = round2(Number(amount_paid));
+  if (Number.isNaN(paid) || paid < 0) {
+    return res.status(400).json({ error: 'amount_paid must be 0 or more' });
+  }
+
+  const seen = new Set();
+  for (const it of items) {
+    const q = Number(it.quantity);
+    if (!it.product_id || !Number.isInteger(q) || q <= 0) {
+      return res
+        .status(400)
+        .json({ error: 'Each item needs product_id and a whole quantity above 0' });
+    }
+    if (seen.has(it.product_id)) {
+      return res.status(400).json({ error: 'Same product added twice. Merge the quantity' });
+    }
+    seen.add(it.product_id);
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    // Customer and store must exist and be active
+    const cust = await client.query(
+      'SELECT id FROM customers WHERE id = $1 AND is_active = true',
+      [customer_id]
+    );
+    if (cust.rowCount === 0) throw new HttpError(404, 'Customer not found');
+
+    const wh = await client.query(
+      'SELECT id FROM warehouses WHERE id = $1 AND is_active = true',
+      [warehouse_id]
+    );
+    if (wh.rowCount === 0) throw new HttpError(404, 'Store not found');
+
+    // Pass 1: check every product and lock its stock row.
+    // Sorted by product_id so two cashiers never lock in opposite order (deadlock).
+    const sorted = [...items].sort((a, b) => a.product_id - b.product_id);
+    const lines = [];
+    let total = 0;
+
+    for (const it of sorted) {
+      const qty = Number(it.quantity);
+
+      const p = await client.query(
+        'SELECT id, name, selling_price FROM products WHERE id = $1 AND is_active = true',
+        [it.product_id]
+      );
+      if (p.rowCount === 0) throw new HttpError(404, `Product ${it.product_id} not found`);
+
+      const s = await client.query(
+        'SELECT quantity FROM stock WHERE product_id = $1 AND warehouse_id = $2 FOR UPDATE',
+        [it.product_id, warehouse_id]
+      );
+      const available = s.rowCount ? s.rows[0].quantity : 0;
+      if (available < qty) {
+        throw new HttpError(
+          409,
+          `Not enough stock for "${p.rows[0].name}". Available: ${available}, requested: ${qty}`
+        );
+      }
+
+      const price =
+        it.unit_price !== undefined && it.unit_price !== null && it.unit_price !== ''
+          ? Number(it.unit_price)
+          : Number(p.rows[0].selling_price);
+      if (Number.isNaN(price) || price < 0) {
+        throw new HttpError(400, `Invalid unit_price for product ${it.product_id}`);
+      }
+
+      const lineTotal = round2(price * qty);
+      total = round2(total + lineTotal);
+      lines.push({ product_id: it.product_id, qty, price, lineTotal });
+    }
+
+    if (paid > total) {
+      throw new HttpError(400, `amount_paid (${paid}) is more than total (${total})`);
+    }
+
+    // Pass 2: write everything
+    const status = computeStatus(total, paid);
+    const inv = await client.query(
+      `INSERT INTO invoices (customer_id, warehouse_id, total, amount_paid, status, note)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING *`,
+      [customer_id, warehouse_id, total, paid, status, note || null]
+    );
+    const invoice = inv.rows[0];
+
+    for (const l of lines) {
+      await client.query(
+        `INSERT INTO invoice_items (invoice_id, product_id, quantity, unit_price, line_total)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [invoice.id, l.product_id, l.qty, l.price, l.lineTotal]
+      );
+
+      await client.query(
+        `UPDATE stock SET quantity = quantity - $1, updated_at = NOW()
+         WHERE product_id = $2 AND warehouse_id = $3`,
+        [l.qty, l.product_id, warehouse_id]
+      );
+
+      await client.query(
+        `INSERT INTO stock_movements (product_id, warehouse_id, quantity_change, type, reason)
+         VALUES ($1, $2, $3, 'sale', $4)`,
+        [l.product_id, warehouse_id, -l.qty, `Sale ${invoice.invoice_no}`]
+      );
+    }
+
+    if (paid > 0) {
+      await client.query(
+        `INSERT INTO payments (customer_id, invoice_id, amount, note)
+         VALUES ($1, $2, $3, 'Paid at sale')`,
+        [customer_id, invoice.id, paid]
+      );
+    }
+
+    await client.query('COMMIT');
+    res.status(201).json({ ...invoice, balance: round2(total - paid) });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    handleError(res, err);
+  } finally {
+    client.release();
+  }
+}
+
+// ---------------------------------------------------------
+// GET /api/invoices
+// ---------------------------------------------------------
+export async function getInvoices(req, res) {
+  try {
+    const { status, customer_id, search, from, to } = req.query;
+    const limit = Math.min(Number(req.query.limit) || 100, 500);
+
+    const result = await pool.query(
+      `SELECT i.*,
+              c.name AS customer_name,
+              w.name AS warehouse_name,
+              (i.total - i.amount_paid) AS balance
+       FROM invoices i
+       JOIN customers c ON c.id = i.customer_id
+       JOIN warehouses w ON w.id = i.warehouse_id
+       WHERE ($1::text IS NULL OR i.status = $1)
+         AND ($2::int  IS NULL OR i.customer_id = $2)
+         AND ($3::text IS NULL OR i.invoice_no ILIKE '%' || $3 || '%'
+                               OR c.name ILIKE '%' || $3 || '%')
+         AND ($4::date IS NULL OR i.created_at >= $4::date)
+         AND ($5::date IS NULL OR i.created_at < $5::date + 1)
+       ORDER BY i.id DESC
+       LIMIT $6`,
+      [status || null, customer_id || null, search || null, from || null, to || null, limit]
+    );
+    res.json(result.rows);
+  } catch (err) {
+    handleError(res, err);
+  }
+}
+
+// ---------------------------------------------------------
+// GET /api/invoices/:id
+// ---------------------------------------------------------
+export async function getInvoice(req, res) {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid id' });
+
+    const inv = await pool.query(
+      `SELECT i.*,
+              c.name AS customer_name,
+              w.name AS warehouse_name,
+              (i.total - i.amount_paid) AS balance
+       FROM invoices i
+       JOIN customers c ON c.id = i.customer_id
+       JOIN warehouses w ON w.id = i.warehouse_id
+       WHERE i.id = $1`,
+      [id]
+    );
+    if (inv.rowCount === 0) return res.status(404).json({ error: 'Invoice not found' });
+
+    const items = await pool.query(
+      `SELECT it.*, p.name AS product_name, p.sku
+       FROM invoice_items it
+       JOIN products p ON p.id = it.product_id
+       WHERE it.invoice_id = $1
+       ORDER BY it.id`,
+      [id]
+    );
+
+    const payments = await pool.query(
+      'SELECT * FROM payments WHERE invoice_id = $1 ORDER BY id',
+      [id]
+    );
+
+    res.json({ ...inv.rows[0], items: items.rows, payments: payments.rows });
+  } catch (err) {
+    handleError(res, err);
+  }
+}
+
+// ---------------------------------------------------------
+// POST /api/invoices/:id/payments
+// ---------------------------------------------------------
+export async function addPayment(req, res) {
+  const id = Number(req.params.id);
+  const amount = round2(Number(req.body.amount));
+  const { note } = req.body;
+
+  if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid id' });
+  if (Number.isNaN(amount) || amount <= 0) {
+    return res.status(400).json({ error: 'amount must be above 0' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const inv = await client.query('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [id]);
+    if (inv.rowCount === 0) throw new HttpError(404, 'Invoice not found');
+
+    const invoice = inv.rows[0];
+    if (invoice.status === 'cancelled') {
+      throw new HttpError(409, 'Cancelled invoice cannot take payment');
+    }
+
+    const balance = round2(Number(invoice.total) - Number(invoice.amount_paid));
+    if (amount > balance) {
+      throw new HttpError(409, `Amount is more than the balance (${balance})`);
+    }
+
+    await client.query(
+      `INSERT INTO payments (customer_id, invoice_id, amount, note)
+       VALUES ($1, $2, $3, $4)`,
+      [invoice.customer_id, id, amount, note || null]
+    );
+
+    const newPaid = round2(Number(invoice.amount_paid) + amount);
+    const updated = await client.query(
+      `UPDATE invoices
+       SET amount_paid = $1, status = $2, updated_at = NOW()
+       WHERE id = $3
+       RETURNING *`,
+      [newPaid, computeStatus(Number(invoice.total), newPaid), id]
+    );
+
+    await client.query('COMMIT');
+    const row = updated.rows[0];
+    res.status(201).json({ ...row, balance: round2(Number(row.total) - newPaid) });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    handleError(res, err);
+  } finally {
+    client.release();
+  }
+}
+
+// ---------------------------------------------------------
+// POST /api/invoices/:id/cancel
+// ---------------------------------------------------------
+export async function cancelInvoice(req, res) {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid id' });
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const inv = await client.query('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [id]);
+    if (inv.rowCount === 0) throw new HttpError(404, 'Invoice not found');
+
+    const invoice = inv.rows[0];
+    if (invoice.status === 'cancelled') {
+      throw new HttpError(409, 'Invoice is already cancelled');
+    }
+
+    const items = await client.query(
+      'SELECT product_id, quantity FROM invoice_items WHERE invoice_id = $1 ORDER BY product_id',
+      [id]
+    );
+
+    for (const it of items.rows) {
+      // Put the stock back (row is created again if it was removed)
+      await client.query(
+        `INSERT INTO stock (product_id, warehouse_id, quantity)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (product_id, warehouse_id)
+         DO UPDATE SET quantity = stock.quantity + EXCLUDED.quantity, updated_at = NOW()`,
+        [it.product_id, invoice.warehouse_id, it.quantity]
+      );
+
+      await client.query(
+        `INSERT INTO stock_movements (product_id, warehouse_id, quantity_change, type, reason)
+         VALUES ($1, $2, $3, 'sale_cancel', $4)`,
+        [it.product_id, invoice.warehouse_id, it.quantity, `Cancelled ${invoice.invoice_no}`]
+      );
+    }
+
+    const updated = await client.query(
+      `UPDATE invoices SET status = 'cancelled', updated_at = NOW()
+       WHERE id = $1 RETURNING *`,
+      [id]
+    );
+
+    await client.query('COMMIT');
+    res.json(updated.rows[0]);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    handleError(res, err);
+  } finally {
+    client.release();
+  }
+}
