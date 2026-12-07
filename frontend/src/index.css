@@ -378,3 +378,207 @@ li button:first-of-type {
   color: var(--danger);
   font-size: 14px;
 }
+
+/* ---------- Sales ---------- */
+.modal.wide {
+  max-width: 760px;
+}
+
+.modal h3 {
+  margin: 16px 0 8px;
+  font-size: 16px;
+}
+
+.modal label {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.modal label input,
+.modal label select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.two-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.item-row {
+  display: grid;
+  grid-template-columns: 1fr 80px 110px 90px 40px;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.item-row button {
+  padding: 6px 0;
+  margin: 0;
+}
+
+.line-total {
+  text-align: right;
+  font-weight: 600;
+}
+
+.summary {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  gap: 24px;
+  margin: 16px 0;
+  padding: 12px;
+  background: #f4f7fa;
+  border-radius: 6px;
+}
+
+.summary > div {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.summary strong {
+  font-size: 18px;
+  color: var(--text);
+}
+
+.summary label {
+  margin: 0;
+}
+
+.filters {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 10px;
+}
+
+.filters input {
+  flex: 1;
+}
+
+.pay-form {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 10px;
+}
+
+.pay-form input {
+  flex: 1;
+}
+
+.badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.badge.paid { background: #d9f2e1; color: #1d6b3a; }
+.badge.partial { background: #fff0cc; color: #8a6100; }
+.badge.unpaid { background: #fadbd8; color: #962d22; }
+.badge.cancelled { background: #e3e8ee; color: #5b6775; }
+
+.muted { color: var(--muted); }
+.error-text { color: var(--danger); margin: 8px 0; }
+
+@media (max-width: 768px) {
+  .two-cols { grid-template-columns: 1fr; }
+  .item-row { grid-template-columns: 1fr 70px 90px; }
+  .item-row .line-total { grid-column: 1 / 3; text-align: left; }
+}
+
+/* ---------- Print invoice ---------- */
+.print-only {
+  display: none;
+}
+
+@page {
+  margin: 12mm;
+}
+
+@media print {
+  /* Hide the whole app, keep only the popup that lives in <body> */
+  #root {
+    display: none !important;
+  }
+
+  body {
+    background: #fff;
+  }
+
+  .modal-backdrop {
+    position: static;
+    display: block;
+    padding: 0;
+    background: none;
+  }
+
+  .modal,
+  .modal.wide {
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    border-radius: 0;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block;
+  }
+
+  .print-header {
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    text-align: center;
+    border-bottom: 2px solid #000;
+  }
+
+  .print-header h1 {
+    margin: 0 0 4px;
+    font-size: 24px;
+  }
+
+  .print-header p {
+    margin: 0;
+    font-size: 13px;
+  }
+
+  .print-footer {
+    margin-top: 24px;
+    text-align: center;
+    font-size: 13px;
+  }
+
+  .summary {
+    background: none;
+    border: 1px solid #999;
+  }
+
+  table,
+  th,
+  td {
+    color: #000;
+  }
+
+  .badge {
+    border: 1px solid #000;
+    background: none !important;
+    color: #000 !important;
+  }
+}

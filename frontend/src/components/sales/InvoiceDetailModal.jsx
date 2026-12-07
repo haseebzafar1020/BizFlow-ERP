@@ -1,0 +1,195 @@
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import api from '../../api/client';
+import { money } from './InvoicesTab';
+
+// Change these to your own shop details (shown only on the printed bill)
+const SHOP = {
+  name: 'Asif Electronics ',
+  address: 'Halani road near lodi chock mehrabpur sindh',
+  phone: '03092085122',
+};
+
+export default function InvoiceDetailModal({ id, onClose, onChanged }) {
+  const [invoice, setInvoice] = useState(null);
+  const [amount, setAmount] = useState('');
+  const [error, setError] = useState('');
+
+  const load = async () => {
+    try {
+      const res = await api.get(`/invoices/${id}`);
+      setInvoice(res.data);
+    } catch {
+      setError('Could not load the invoice');
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, [id]);
+
+  const handlePayment = async (e) => {
+    e.preventDefault();
+    setError('');
+    try {
+      await api.post(`/invoices/${id}/payments`, { amount: Number(amount) });
+      setAmount('');
+      await load();
+      onChanged();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Could not save the payment');
+    }
+  };
+
+  const handleCancel = async () => {
+    if (!window.confirm('Cancel this invoice? Stock will be returned.')) return;
+    setError('');
+    try {
+      await api.post(`/invoices/${id}/cancel`);
+      await load();
+      onChanged();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Could not cancel the invoice');
+    }
+  };
+
+  if (!invoice) {
+    return (
+      <div className="modal-backdrop">
+        <div className="modal wide">
+          <p>{error || 'Loading...'}</p>
+          <button className="secondary" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const canPay = invoice.status !== 'cancelled' && Number(invoice.balance) > 0;
+
+  // The modal is rendered straight into <body> so that the print CSS
+  // can hide the whole app (#root) and print only the bill.
+  return createPortal(
+    <div className="modal-backdrop">
+      <div className="modal wide">
+        {/* Shop header: visible only when printing */}
+        <div className="print-only print-header">
+          <h1>{SHOP.name}</h1>
+          <p>{SHOP.address}</p>
+          <p>Phone: {SHOP.phone}</p>
+        </div>
+
+        <h2>
+          {invoice.invoice_no}{' '}
+          <span className={`badge ${invoice.status}`}>{invoice.status}</span>
+        </h2>
+
+        <p className="muted">
+          {new Date(invoice.created_at).toLocaleString()} | Customer:{' '}
+          <strong>{invoice.customer_name}</strong> | Store:{' '}
+          <strong>{invoice.warehouse_name}</strong>
+        </p>
+        {invoice.note && <p>Note: {invoice.note}</p>}
+
+        <table>
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th>Qty</th>
+              <th>Price</th>
+              <th>Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {invoice.items.map((it) => (
+              <tr key={it.id}>
+                <td>
+                  {it.product_name} ({it.sku})
+                </td>
+                <td>{it.quantity}</td>
+                <td>{money(it.unit_price)}</td>
+                <td>{money(it.line_total)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <div className="summary">
+          <div>
+            <span>Total</span>
+            <strong>{money(invoice.total)}</strong>
+          </div>
+          <div>
+            <span>Paid</span>
+            <strong>{money(invoice.amount_paid)}</strong>
+          </div>
+          <div>
+            <span>Balance</span>
+            <strong>{invoice.status === 'cancelled' ? '-' : money(invoice.balance)}</strong>
+          </div>
+        </div>
+
+        <h3>Payments</h3>
+        {invoice.payments.length === 0 ? (
+          <p className="muted">No payments yet</p>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Amount</th>
+                <th>Note</th>
+              </tr>
+            </thead>
+            <tbody>
+              {invoice.payments.map((p) => (
+                <tr key={p.id}>
+                  <td>{new Date(p.created_at).toLocaleString()}</td>
+                  <td>{money(p.amount)}</td>
+                  <td>{p.note || '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+
+        {/* Thank you line: visible only when printing */}
+        <p className="print-only print-footer">Thank you for your business!</p>
+
+        {canPay && (
+          <form onSubmit={handlePayment} className="pay-form no-print">
+            <input
+              type="number"
+              min="0.01"
+              step="0.01"
+              max={invoice.balance}
+              placeholder="Amount received"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              required
+            />
+            <button type="submit">Receive payment</button>
+          </form>
+        )}
+
+        {error && <p className="error-text no-print">{error}</p>}
+
+        <div className="modal-actions no-print">
+          <button type="button" onClick={() => window.print()}>
+            Print
+          </button>
+          {invoice.status !== 'cancelled' && (
+            <button className="danger" onClick={handleCancel}>
+              Cancel invoice
+            </button>
+          )}
+          <button className="secondary" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
