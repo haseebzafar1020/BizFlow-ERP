@@ -6,7 +6,7 @@ import productRoutes from './routes/product.routes.js';
 import categoryRoutes from './routes/category.routes.js';
 import warehouseRoutes from './routes/warehouse.routes.js';
 import stockRoutes from './routes/stock.routes.js';
-
+import customerRoutes from './routes/customer.routes.js';
 const app = express();
 
 app.use(cors());
@@ -18,6 +18,7 @@ app.use('/api/products', productRoutes);
 app.use('/api/categories', categoryRoutes);
 app.use('/api/warehouses', warehouseRoutes);
 app.use('/api/stock', stockRoutes);
+app.use('/api/customers', customerRoutes);
 
 
 // backend health check routes
