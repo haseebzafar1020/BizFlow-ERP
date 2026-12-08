@@ -10,6 +10,8 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
   const [warehouses, setWarehouses] = useState([]);
   const [products, setProducts] = useState([]);
   const [stockMap, setStockMap] = useState({}); // product_id -> quantity in chosen store
+  const [previous, setPrevious] = useState({ balance: 0, open_bills: 0 });
+  const [applyPrevious, setApplyPrevious] = useState(true);
 
   const [form, setForm] = useState({
     customer_id: '',
@@ -45,7 +47,7 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
     init();
   }, []);
 
-  // Load the stock of the chosen store
+  // Stock of the chosen store
   useEffect(() => {
     if (!form.warehouse_id) return;
     api
@@ -59,6 +61,15 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
       })
       .catch(() => setStockMap({}));
   }, [form.warehouse_id]);
+
+  // Previous balance of the chosen customer
+  useEffect(() => {
+    if (!form.customer_id) return;
+    api
+      .get(`/invoices/customer/${form.customer_id}/balance`)
+      .then((res) => setPrevious(res.data))
+      .catch(() => setPrevious({ balance: 0, open_bills: 0 }));
+  }, [form.customer_id]);
 
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -80,8 +91,12 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
 
   const lineTotal = (it) => priceOf(it) * Number(it.quantity || 0);
   const total = items.reduce((sum, it) => sum + (it.product_id ? lineTotal(it) : 0), 0);
+
+  const prevBalance = Number(previous.balance || 0);
+  const usedPrevious = applyPrevious ? prevBalance : 0;
+  const payable = total + usedPrevious;
   const paid = Number(form.amount_paid || 0);
-  const balance = total - paid;
+  const remaining = Math.max(payable - paid, 0);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -89,12 +104,13 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
 
     const filled = items.filter((it) => it.product_id);
     if (filled.length === 0) return setError('Add at least one product');
-    if (paid > total) return setError('Amount paid is more than total');
+    if (paid > payable) return setError('Amount received is more than total payable');
 
     const payload = {
       customer_id: Number(form.customer_id),
       warehouse_id: Number(form.warehouse_id),
-      amount_paid: paid,
+      amount_received: paid,
+      apply_to_previous: applyPrevious,
       note: form.note,
       items: filled.map((it) => ({
         product_id: Number(it.product_id),
@@ -114,7 +130,7 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
     }
   };
 
-  // Products already picked in other rows (hidden to avoid duplicates)
+  // Products already picked in other rows
   const pickedIds = items.map((it) => Number(it.product_id));
 
   return (
@@ -150,13 +166,14 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
           <h3>Items</h3>
           {items.map((it, index) => (
             <div className="item-row" key={index}>
-             <ProductPicker
-  products={products}
-  stockMap={stockMap}
-  value={it.product_id}
-  pickedIds={pickedIds}
-  onChange={(id) => updateItem(index, 'product_id', id)}
-/>
+              <ProductPicker
+                products={products}
+                stockMap={stockMap}
+                value={it.product_id}
+                pickedIds={pickedIds}
+                onChange={(id) => updateItem(index, 'product_id', id)}
+              />
+
               <input
                 type="number"
                 min="1"
@@ -193,25 +210,60 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
             + Add item
           </button>
 
-          <div className="summary">
-            <div>
-              <span>Total</span>
-              <strong>{money(total)}</strong>
-            </div>
-            <label>
-              Amount paid now
+          {prevBalance > 0 && (
+            <label className="check-row">
               <input
+                type="checkbox"
+                checked={applyPrevious}
+                onChange={(e) => setApplyPrevious(e.target.checked)}
+              />
+              Purane baaqi me bhi lagayen (pehle purane bills, phir naya)
+            </label>
+          )}
+
+          <div className="bill-summary">
+            <div className="bs-row">
+              <span>This bill</span>
+              <span>{money(total)}</span>
+            </div>
+
+            {prevBalance > 0 && (
+              <div className="bs-row">
+                <span>
+                  Previous balance
+                  {previous.open_bills ? ` (${previous.open_bills} bills)` : ''}
+                  {!applyPrevious && ' - not included'}
+                </span>
+                <span>{money(prevBalance)}</span>
+              </div>
+            )}
+
+            <div className="bs-row bs-total">
+              <span>Total payable</span>
+              <span>{money(payable)}</span>
+            </div>
+
+            <div className="bs-divider" />
+
+            <div className="bs-row bs-received">
+              <span>Amount received now</span>
+              <input
+                className="bs-input"
                 type="number"
                 name="amount_paid"
                 min="0"
                 step="0.01"
+                placeholder="0"
                 value={form.amount_paid}
                 onChange={handleChange}
               />
-            </label>
-            <div>
-              <span>Balance</span>
-              <strong>{money(balance < 0 ? 0 : balance)}</strong>
+            </div>
+
+            <div className="bs-divider" />
+
+            <div className="bs-row bs-due">
+              <span>Remaining</span>
+              <span>{money(remaining)}</span>
             </div>
           </div>
 
