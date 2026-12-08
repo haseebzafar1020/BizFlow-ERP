@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
 import { money } from './InvoicesTab';
+import { createPortal } from 'react-dom';
 
 export default function LedgerTab() {
   const [customers, setCustomers] = useState([]);
@@ -153,6 +154,88 @@ export default function LedgerTab() {
           )}
         </div>
       )}
+      {data &&
+  createPortal(
+    <div className="print-only ledger-sheet">
+      <div className="print-header">
+        <h1>Asif Electronics</h1>
+        <p>Halani road near lodi chock mehrabpur sindh</p>
+        <p>Phone: 03092085122</p>
+      </div>
+
+      <h2>
+        Statement: {data.customer.name}
+        {from || to ? ` (${from || 'start'} to ${to || 'today'})` : ''}
+      </h2>
+
+      <div className="ledger-totals">
+        <div><span>Total sale</span><strong>{money(data.summary.total_sale)}</strong></div>
+        <div><span>Total paid</span><strong>{money(data.summary.total_paid)}</strong></div>
+        <div><span>Baaqi (Due)</span><strong>{money(data.summary.due)}</strong></div>
+        <div><span>Open bills</span><strong>{data.summary.open_bills}</strong></div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Detail</th>
+            <th className="num">Bill</th>
+            <th className="num">Paid</th>
+            <th className="num">Balance</th>
+          </tr>
+        </thead>
+        <tbody>
+          {data.summary.opening_balance !== 0 && (
+            <tr>
+              <td colSpan="4">Opening balance</td>
+              <td className="num">{money(data.summary.opening_balance)}</td>
+            </tr>
+          )}
+          {data.rows.map((r) => (
+            <tr key={`p-${r.kind}-${r.ref_id}`}>
+              <td>{new Date(r.date).toLocaleDateString()}</td>
+              <td>{r.detail}</td>
+              <td className="num">{r.debit ? money(r.debit) : ''}</td>
+              <td className="num">{r.credit ? money(r.credit) : ''}</td>
+              <td className="num">{money(r.balance)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {data.open_bills.length > 0 && (
+        <>
+          <h3>Unpaid bills</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Bill no</th>
+                <th>Date</th>
+                <th className="num">Total</th>
+                <th className="num">Paid</th>
+                <th className="num">Baaqi</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.open_bills.map((b) => (
+                <tr key={`pb-${b.id}`}>
+                  <td>{b.invoice_no}</td>
+                  <td>{new Date(b.created_at).toLocaleDateString()}</td>
+                  <td className="num">{money(b.total)}</td>
+                  <td className="num">{money(b.amount_paid)}</td>
+                  <td className="num">{money(b.balance)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </div>,
+    document.body
+  )}
+
+
     </div>
   );
 }

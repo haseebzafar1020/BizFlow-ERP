@@ -812,3 +812,52 @@ td.num {
     border: 1px solid #000;
   }
 }
+
+.ledger-totals {
+  display: flex;
+  gap: 24px;
+  margin: 10px 0 16px;
+}
+
+.ledger-totals div {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+}
+
+.ledger-totals strong {
+  font-size: 18px;
+}
+
+@media print {
+  .ledger-sheet {
+    display: block;
+  }
+  .ledger-sheet table {
+    margin-bottom: 16px;
+  }
+  .ledger-sheet th,
+  .ledger-sheet td {
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+}
+
+@media print {
+  /* Table header repeats on every page */
+  .ledger-sheet thead {
+    display: table-header-group;
+  }
+
+  /* A row is never split between two pages */
+  .ledger-sheet tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* Keep headings with their table */
+  .ledger-sheet h2,
+  .ledger-sheet h3 {
+    break-after: avoid;
+  }
+}
