@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
 import { money } from './InvoicesTab';
+import ProductPicker from './ProductPicker';
 
 const emptyItem = { product_id: '', quantity: 1, unit_price: '' };
 
@@ -149,22 +150,13 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
           <h3>Items</h3>
           {items.map((it, index) => (
             <div className="item-row" key={index}>
-              <select
-                value={it.product_id}
-                onChange={(e) => updateItem(index, 'product_id', e.target.value)}
-              >
-                <option value="">Select product</option>
-                {products.map((p) => (
-                  <option
-                    key={p.id}
-                    value={p.id}
-                    disabled={pickedIds.includes(p.id) && Number(it.product_id) !== p.id}
-                  >
-                    {p.name} ({p.sku}) - in stock: {stockMap[p.id] ?? 0}
-                  </option>
-                ))}
-              </select>
-
+             <ProductPicker
+  products={products}
+  stockMap={stockMap}
+  value={it.product_id}
+  pickedIds={pickedIds}
+  onChange={(id) => updateItem(index, 'product_id', id)}
+/>
               <input
                 type="number"
                 min="1"

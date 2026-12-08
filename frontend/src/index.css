@@ -652,3 +652,74 @@ li button:first-of-type {
     color: #000;
   }
 }
+
+/* ---------- Product picker ---------- */
+.picker {
+  position: relative;
+}
+
+.picker input {
+  width: 100%;
+  padding-right: 28px;
+}
+
+.picker-arrow {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.picker-list {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  max-height: 220px;
+  margin: 4px 0 0;
+  padding: 4px;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+}
+
+.picker-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.picker-item.active {
+  background: #e1ecf7;
+}
+
+.picker-item.disabled {
+  color: #9aa5b1;
+  cursor: not-allowed;
+}
+
+.picker-item small {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.picker-item small.out {
+  color: var(--danger);
+}
+
+.picker-empty {
+  padding: 8px 10px;
+  color: var(--muted);
+  list-style: none;
+}
