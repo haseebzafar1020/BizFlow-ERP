@@ -67,6 +67,14 @@ export default function InvoiceDetailModal({ id, onClose, onChanged }) {
   }
 
   const canPay = invoice.status !== 'cancelled' && Number(invoice.balance) > 0;
+  const prev = Number(invoice.previous_balance || 0);
+  const payable = Number(invoice.total) + prev;
+  const receivedAtSale = Number(invoice.previous_paid || 0) + Number(invoice.amount_paid);
+  const appliedOld = Number(invoice.previous_paid || 0);
+const appliedNew = Number(invoice.amount_paid || 0);
+const remainingNew = Number(invoice.total) - appliedNew;
+const remainingOld = prev - appliedOld;
+const remainingAll = payable - receivedAtSale;
 
   // The modal is rendered straight into <body> so that the print CSS
   // can hide the whole app (#root) and print only the bill.
@@ -115,44 +123,90 @@ export default function InvoiceDetailModal({ id, onClose, onChanged }) {
           </tbody>
         </table>
 
-        <div className="summary">
-          <div>
-            <span>Total</span>
-            <strong>{money(invoice.total)}</strong>
-          </div>
-          <div>
-            <span>Paid</span>
-            <strong>{money(invoice.amount_paid)}</strong>
-          </div>
-          <div>
-            <span>Balance</span>
-            <strong>{invoice.status === 'cancelled' ? '-' : money(invoice.balance)}</strong>
-          </div>
-        </div>
+<div className="bill-summary">
+  <div className="bs-row">
+    <span>This bill</span>
+    <span>{money(invoice.total)}</span>
+  </div>
 
-        <h3>Payments</h3>
-        {invoice.payments.length === 0 ? (
-          <p className="muted">No payments yet</p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Amount</th>
-                <th>Note</th>
-              </tr>
-            </thead>
-            <tbody>
-              {invoice.payments.map((p) => (
-                <tr key={p.id}>
-                  <td>{new Date(p.created_at).toLocaleString()}</td>
-                  <td>{money(p.amount)}</td>
-                  <td>{p.note || '-'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+  {prev > 0 && (
+    <div className="bs-row">
+      <span>Previous balance</span>
+      <span>{money(prev)}</span>
+    </div>
+  )}
+
+  <div className="bs-row bs-total">
+    <span>Total payable</span>
+    <span>{money(payable)}</span>
+  </div>
+
+  <div className="bs-divider" />
+
+  <div className="bs-row bs-received">
+    <span>Received</span>
+    <span>- {money(receivedAtSale)}</span>
+  </div>
+
+  {appliedOld > 0 && (
+    <div className="bs-row bs-sub">
+      <span>Applied to old bills</span>
+      <span>{money(appliedOld)}</span>
+    </div>
+  )}
+  <div className="bs-row bs-sub">
+    <span>Applied to this bill</span>
+    <span>{money(appliedNew)}</span>
+  </div>
+
+  <div className="bs-divider" />
+
+  <div className="bs-row bs-due">
+    <span>Remaining balance</span>
+    <span>{invoice.status === 'cancelled' ? '-' : money(remainingAll)}</span>
+  </div>
+
+  {invoice.status !== 'cancelled' && prev > 0 && (
+    <>
+      <div className="bs-row bs-sub">
+        <span>This bill</span>
+        <span>{money(remainingNew)}</span>
+      </div>
+      <div className="bs-row bs-sub">
+        <span>Old bills</span>
+        <span>{money(remainingOld)}</span>
+      </div>
+    </>
+  )}
+</div>
+
+<h3>Payments</h3>
+
+{invoice.payments.length === 0 ? (
+  <p className="muted">
+    No payment on this bill yet.
+    {appliedOld > 0 && ` (${money(appliedOld)} went to old bills.)`}
+  </p>
+) : (
+  <table>
+    <thead>
+      <tr>
+        <th>Date</th>
+        <th>Amount</th>
+        <th>Note</th>
+      </tr>
+    </thead>
+    <tbody>
+      {invoice.payments.map((p) => (
+        <tr key={p.id}>
+          <td>{new Date(p.created_at).toLocaleString()}</td>
+          <td>{money(p.amount)}</td>
+          <td>{p.note || '-'}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+)}
 
         {/* Thank you line: visible only when printing */}
         <p className="print-only print-footer">Thank you for your business!</p>

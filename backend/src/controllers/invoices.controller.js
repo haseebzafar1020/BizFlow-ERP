@@ -21,20 +21,43 @@ function handleError(res, err) {
 }
 
 // ---------------------------------------------------------
+// GET /api/invoices/customer/:customerId/balance
+// ---------------------------------------------------------
+export async function getCustomerBalance(req, res) {
+  try {
+    const customerId = Number(req.params.customerId);
+    if (!Number.isInteger(customerId)) return res.status(400).json({ error: 'Invalid id' });
+
+    const r = await pool.query(
+      `SELECT COALESCE(SUM(total - amount_paid), 0) AS balance,
+              COUNT(*)::int AS open_bills
+       FROM invoices
+       WHERE customer_id = $1 AND status IN ('unpaid', 'partial')`,
+      [customerId]
+    );
+    res.json({ balance: Number(r.rows[0].balance), open_bills: r.rows[0].open_bills });
+  } catch (err) {
+    handleError(res, err);
+  }
+}
+
+// ---------------------------------------------------------
 // POST /api/invoices
+// body: customer_id, warehouse_id, items, amount_received,
+//       apply_to_previous (default true), note
 // ---------------------------------------------------------
 export async function createInvoice(req, res) {
-  const { customer_id, warehouse_id, items, amount_paid = 0, note } = req.body;
+  const { customer_id, warehouse_id, items, note } = req.body;
+  const applyPrevious = req.body.apply_to_previous !== false;
+  const received = round2(Number(req.body.amount_received ?? req.body.amount_paid ?? 0));
 
   if (!customer_id || !warehouse_id || !Array.isArray(items) || items.length === 0) {
     return res
       .status(400)
       .json({ error: 'customer_id, warehouse_id and at least one item are required' });
   }
-
-  const paid = round2(Number(amount_paid));
-  if (Number.isNaN(paid) || paid < 0) {
-    return res.status(400).json({ error: 'amount_paid must be 0 or more' });
+  if (Number.isNaN(received) || received < 0) {
+    return res.status(400).json({ error: 'amount_received must be 0 or more' });
   }
 
   const seen = new Set();
@@ -55,7 +78,6 @@ export async function createInvoice(req, res) {
   try {
     await client.query('BEGIN');
 
-    // Customer and store must exist and be active
     const cust = await client.query(
       'SELECT id FROM customers WHERE id = $1 AND is_active = true',
       [customer_id]
@@ -68,8 +90,7 @@ export async function createInvoice(req, res) {
     );
     if (wh.rowCount === 0) throw new HttpError(404, 'Store not found');
 
-    // Pass 1: check every product and lock its stock row.
-    // Sorted by product_id so two cashiers never lock in opposite order (deadlock).
+    // Pass 1: check products, lock stock rows (sorted to avoid deadlock)
     const sorted = [...items].sort((a, b) => a.product_id - b.product_id);
     const lines = [];
     let total = 0;
@@ -108,17 +129,57 @@ export async function createInvoice(req, res) {
       lines.push({ product_id: it.product_id, qty, price, lineTotal });
     }
 
+    // Customer's old open bills (oldest first), locked while we split the money
+    const oldRes = await client.query(
+      `SELECT id, invoice_no, total, amount_paid
+       FROM invoices
+       WHERE customer_id = $1 AND status IN ('unpaid', 'partial')
+       ORDER BY id
+       FOR UPDATE`,
+      [customer_id]
+    );
+    const previousBalance = round2(
+      oldRes.rows.reduce((s, r) => s + Number(r.total) - Number(r.amount_paid), 0)
+    );
+
+    // FIFO split: old bills first, whatever is left goes to the new bill
+    let remaining = received;
+    const allocations = [];
+    if (applyPrevious) {
+      for (const old of oldRes.rows) {
+        if (remaining <= 0) break;
+        const bal = round2(Number(old.total) - Number(old.amount_paid));
+        const pay = round2(Math.min(bal, remaining));
+        if (pay > 0) {
+          allocations.push({ old, pay, bal });
+          remaining = round2(remaining - pay);
+        }
+      }
+    }
+    const previousPaid = round2(received - remaining);
+    const paid = remaining; // goes to the new bill
+
     if (paid > total) {
-      throw new HttpError(400, `amount_paid (${paid}) is more than total (${total})`);
+      const maxPayable = applyPrevious ? round2(total + previousBalance) : total;
+      throw new HttpError(400, `Received amount is more than total payable (${maxPayable})`);
     }
 
     // Pass 2: write everything
-    const status = computeStatus(total, paid);
     const inv = await client.query(
-      `INSERT INTO invoices (customer_id, warehouse_id, total, amount_paid, status, note)
-       VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO invoices
+         (customer_id, warehouse_id, total, amount_paid, status, note, previous_balance, previous_paid)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING *`,
-      [customer_id, warehouse_id, total, paid, status, note || null]
+      [
+        customer_id,
+        warehouse_id,
+        total,
+        paid,
+        computeStatus(total, paid),
+        note || null,
+        previousBalance,
+        previousPaid,
+      ]
     );
     const invoice = inv.rows[0];
 
@@ -128,13 +189,11 @@ export async function createInvoice(req, res) {
          VALUES ($1, $2, $3, $4, $5)`,
         [invoice.id, l.product_id, l.qty, l.price, l.lineTotal]
       );
-
       await client.query(
         `UPDATE stock SET quantity = quantity - $1, updated_at = NOW()
          WHERE product_id = $2 AND warehouse_id = $3`,
         [l.qty, l.product_id, warehouse_id]
       );
-
       await client.query(
         `INSERT INTO stock_movements (product_id, warehouse_id, quantity_change, type, reason)
          VALUES ($1, $2, $3, 'sale', $4)`,
@@ -142,6 +201,21 @@ export async function createInvoice(req, res) {
       );
     }
 
+    // Payments on old bills
+    for (const a of allocations) {
+      const newPaid = round2(Number(a.old.amount_paid) + a.pay);
+      await client.query(
+        `INSERT INTO payments (customer_id, invoice_id, amount, note)
+         VALUES ($1, $2, $3, $4)`,
+        [customer_id, a.old.id, a.pay, `Received with ${invoice.invoice_no}`]
+      );
+      await client.query(
+        `UPDATE invoices SET amount_paid = $1, status = $2, updated_at = NOW() WHERE id = $3`,
+        [newPaid, computeStatus(Number(a.old.total), newPaid), a.old.id]
+      );
+    }
+
+    // Payment on the new bill
     if (paid > 0) {
       await client.query(
         `INSERT INTO payments (customer_id, invoice_id, amount, note)
@@ -151,7 +225,12 @@ export async function createInvoice(req, res) {
     }
 
     await client.query('COMMIT');
-    res.status(201).json({ ...invoice, balance: round2(total - paid) });
+    res.status(201).json({
+      ...invoice,
+      balance: round2(total - paid),
+      applied_to_previous: previousPaid,
+      previous_bills_paid: allocations.map((a) => ({ invoice_no: a.old.invoice_no, amount: a.pay })),
+    });
   } catch (err) {
     await client.query('ROLLBACK');
     handleError(res, err);
