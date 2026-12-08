@@ -861,3 +861,21 @@ td.num {
     break-after: avoid;
   }
 }
+.bs-received {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bs-received .discount-box {
+  margin-left: auto;
+}
+
+.bs-received .method-select {
+  width: 130px;
+  min-width: 130px;
+  padding-right: 24px;
+}
+
+.bs-received .bs-input {
+  width: 120px;
+}

@@ -14,6 +14,8 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
   const [applyPrevious, setApplyPrevious] = useState(true);
   const [discountType, setDiscountType] = useState('amount'); // 'amount' or 'percent'
   const [discountValue, setDiscountValue] = useState('');
+  const [method, setMethod] = useState('cash');
+  
 
   const [form, setForm] = useState({
     customer_id: '',
@@ -120,6 +122,7 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
       apply_to_previous: applyPrevious,
       discount_type: discountType,
       discount_value: dv,
+      payment_method: method,
       note: form.note,
       items: filled.map((it) => ({
         product_id: Number(it.product_id),
@@ -283,19 +286,31 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
 
             <div className="bs-divider" />
 
-            <div className="bs-row bs-received">
-              <span>Amount received now</span>
-              <input
-                className="bs-input"
-                type="number"
-                name="amount_paid"
-                min="0"
-                step="0.01"
-                placeholder="0"
-                value={form.amount_paid}
-                onChange={handleChange}
-              />
-            </div>
+          <div className="bs-row bs-received">
+  <span>Amount received now</span>
+  <span className="discount-box">
+    <select
+      className="method-select"
+      value={method}
+      onChange={(e) => setMethod(e.target.value)}
+    >
+      <option value="cash">Cash</option>
+      <option value="bank">Bank</option>
+      <option value="jazzcash">JazzCash</option>
+      <option value="easypaisa">Easypaisa</option>
+    </select>
+    <input
+      className="bs-input"
+      type="number"
+      name="amount_paid"
+      min="0"
+      step="0.01"
+      placeholder="0"
+      value={form.amount_paid}
+      onChange={handleChange}
+    />
+  </span>
+</div>
 
             <div className="bs-divider" />
 

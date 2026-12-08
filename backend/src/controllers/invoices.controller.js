@@ -12,6 +12,9 @@ const round2 = (n) => Math.round(n * 100) / 100;
 const computeStatus = (total, paid) =>
   paid >= total ? 'paid' : paid > 0 ? 'partial' : 'unpaid';
 
+const METHODS = ['cash', 'bank', 'jazzcash', 'easypaisa'];
+const pickMethod = (m) => (METHODS.includes(m) ? m : 'cash');
+
 function handleError(res, err) {
   if (err instanceof HttpError) {
     return res.status(err.status).json({ error: err.message });
@@ -42,15 +45,163 @@ export async function getCustomerBalance(req, res) {
 }
 
 // ---------------------------------------------------------
+// GET /api/invoices/customer/:customerId/ledger?from=&to=
+// ---------------------------------------------------------
+export async function getCustomerLedger(req, res) {
+  try {
+    const customerId = Number(req.params.customerId);
+    if (!Number.isInteger(customerId)) return res.status(400).json({ error: 'Invalid id' });
+    const { from, to } = req.query;
+
+    const cust = await pool.query('SELECT id, name, phone FROM customers WHERE id = $1', [
+      customerId,
+    ]);
+    if (cust.rowCount === 0) return res.status(404).json({ error: 'Customer not found' });
+
+    const rowsRes = await pool.query(
+      `SELECT * FROM (
+         SELECT i.created_at AS date, i.id AS ref_id, 'bill' AS kind,
+                i.invoice_no AS detail, i.total AS debit, 0 AS credit
+         FROM invoices i
+         WHERE i.customer_id = $1 AND i.status <> 'cancelled'
+         UNION ALL
+         SELECT p.created_at, p.id, 'payment',
+                'Payment (' || i.invoice_no || ', ' || p.method || ')', 0, p.amount
+         FROM payments p
+         JOIN invoices i ON i.id = p.invoice_id
+         WHERE p.customer_id = $1 AND i.status <> 'cancelled'
+       ) x
+       ORDER BY date, kind DESC, ref_id`,
+      [customerId]
+    );
+
+    let running = 0;
+    const all = rowsRes.rows.map((r) => {
+      running = round2(running + Number(r.debit) - Number(r.credit));
+      return { ...r, debit: Number(r.debit), credit: Number(r.credit), balance: running };
+    });
+
+    const fromD = from ? new Date(from) : null;
+    const toD = to ? new Date(new Date(to).getTime() + 24 * 3600 * 1000) : null;
+    const opening = fromD
+      ? all.filter((r) => new Date(r.date) < fromD).slice(-1)[0]?.balance ?? 0
+      : 0;
+    const rows = all.filter(
+      (r) => (!fromD || new Date(r.date) >= fromD) && (!toD || new Date(r.date) < toD)
+    );
+
+    const totalSale = round2(rows.reduce((s, r) => s + r.debit, 0));
+    const totalPaid = round2(rows.reduce((s, r) => s + r.credit, 0));
+
+    const open = await pool.query(
+      `SELECT id, invoice_no, created_at, total, amount_paid,
+              (total - amount_paid) AS balance, status
+       FROM invoices
+       WHERE customer_id = $1 AND status IN ('unpaid', 'partial')
+       ORDER BY id`,
+      [customerId]
+    );
+    const due = round2(open.rows.reduce((s, r) => s + Number(r.balance), 0));
+
+    res.json({
+      customer: cust.rows[0],
+      summary: {
+        total_sale: totalSale,
+        total_paid: totalPaid,
+        due,
+        open_bills: open.rowCount,
+        opening_balance: opening,
+      },
+      rows,
+      open_bills: open.rows,
+    });
+  } catch (err) {
+    handleError(res, err);
+  }
+}
+
+// ---------------------------------------------------------
+// POST /api/invoices/customer/:customerId/payments
+// body: amount, method, note
+// Money is applied to the oldest unpaid bills first (FIFO)
+// ---------------------------------------------------------
+export async function receiveCustomerPayment(req, res) {
+  const customerId = Number(req.params.customerId);
+  const amount = round2(Number(req.body.amount));
+  const method = pickMethod(req.body.method);
+  const note = req.body.note || null;
+
+  if (!Number.isInteger(customerId)) return res.status(400).json({ error: 'Invalid id' });
+  if (Number.isNaN(amount) || amount <= 0) {
+    return res.status(400).json({ error: 'amount must be above 0' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const cust = await client.query('SELECT id FROM customers WHERE id = $1', [customerId]);
+    if (cust.rowCount === 0) throw new HttpError(404, 'Customer not found');
+
+    const open = await client.query(
+      `SELECT id, invoice_no, total, amount_paid
+       FROM invoices
+       WHERE customer_id = $1 AND status IN ('unpaid', 'partial')
+       ORDER BY id
+       FOR UPDATE`,
+      [customerId]
+    );
+
+    const due = round2(open.rows.reduce((s, r) => s + Number(r.total) - Number(r.amount_paid), 0));
+    if (due <= 0) throw new HttpError(409, 'This customer has no unpaid bills');
+    if (amount > due) throw new HttpError(409, `Amount is more than the customer's due (${due})`);
+
+    let remaining = amount;
+    const applied = [];
+    for (const inv of open.rows) {
+      if (remaining <= 0) break;
+      const bal = round2(Number(inv.total) - Number(inv.amount_paid));
+      const pay = round2(Math.min(bal, remaining));
+      if (pay <= 0) continue;
+
+      const newPaid = round2(Number(inv.amount_paid) + pay);
+      await client.query(
+        `INSERT INTO payments (customer_id, invoice_id, amount, method, note)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [customerId, inv.id, pay, method, note || 'Payment received']
+      );
+      await client.query(
+        `UPDATE invoices SET amount_paid = $1, status = $2, updated_at = NOW() WHERE id = $3`,
+        [newPaid, computeStatus(Number(inv.total), newPaid), inv.id]
+      );
+      applied.push({ invoice_no: inv.invoice_no, amount: pay });
+      remaining = round2(remaining - pay);
+    }
+
+    await client.query('COMMIT');
+    res.status(201).json({
+      amount,
+      method,
+      due_before: due,
+      due_after: round2(due - amount),
+      applied,
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    handleError(res, err);
+  } finally {
+    client.release();
+  }
+}
+
+// ---------------------------------------------------------
 // POST /api/invoices
-// body: customer_id, warehouse_id, items, amount_received,
-//       apply_to_previous (default true),
-//       discount_type ('amount' | 'percent'), discount_value, note
 // ---------------------------------------------------------
 export async function createInvoice(req, res) {
   const { customer_id, warehouse_id, items, note } = req.body;
   const applyPrevious = req.body.apply_to_previous !== false;
   const received = round2(Number(req.body.amount_received ?? req.body.amount_paid ?? 0));
+  const method = pickMethod(req.body.payment_method);
 
   const discountType = req.body.discount_type === 'percent' ? 'percent' : 'amount';
   const discountValue = round2(Number(req.body.discount_value || 0));
@@ -100,7 +251,6 @@ export async function createInvoice(req, res) {
     );
     if (wh.rowCount === 0) throw new HttpError(404, 'Store not found');
 
-    // Pass 1: check products, lock stock rows (sorted to avoid deadlock)
     const sorted = [...items].sort((a, b) => a.product_id - b.product_id);
     const lines = [];
     let total = 0;
@@ -109,7 +259,8 @@ export async function createInvoice(req, res) {
       const qty = Number(it.quantity);
 
       const p = await client.query(
-        'SELECT id, name, selling_price FROM products WHERE id = $1 AND is_active = true',
+        `SELECT id, name, selling_price, cost_price
+         FROM products WHERE id = $1 AND is_active = true`,
         [it.product_id]
       );
       if (p.rowCount === 0) throw new HttpError(404, `Product ${it.product_id} not found`);
@@ -136,10 +287,15 @@ export async function createInvoice(req, res) {
 
       const lineTotal = round2(price * qty);
       total = round2(total + lineTotal);
-      lines.push({ product_id: it.product_id, qty, price, lineTotal });
+      lines.push({
+        product_id: it.product_id,
+        qty,
+        price,
+        lineTotal,
+        cost: Number(p.rows[0].cost_price || 0),
+      });
     }
 
-    // Discount: items total is the subtotal, bill total = subtotal - discount
     const subtotal = total;
     const discount =
       discountType === 'percent' ? round2((subtotal * discountValue) / 100) : discountValue;
@@ -148,7 +304,6 @@ export async function createInvoice(req, res) {
     }
     total = round2(subtotal - discount);
 
-    // Customer's old open bills (oldest first), locked while we split the money
     const oldRes = await client.query(
       `SELECT id, invoice_no, total, amount_paid
        FROM invoices
@@ -161,7 +316,6 @@ export async function createInvoice(req, res) {
       oldRes.rows.reduce((s, r) => s + Number(r.total) - Number(r.amount_paid), 0)
     );
 
-    // FIFO split: old bills first, whatever is left goes to the new bill
     let remaining = received;
     const allocations = [];
     if (applyPrevious) {
@@ -176,14 +330,13 @@ export async function createInvoice(req, res) {
       }
     }
     const previousPaid = round2(received - remaining);
-    const paid = remaining; // goes to the new bill
+    const paid = remaining;
 
     if (paid > total) {
       const maxPayable = applyPrevious ? round2(total + previousBalance) : total;
       throw new HttpError(400, `Received amount is more than total payable (${maxPayable})`);
     }
 
-    // Pass 2: write everything
     const inv = await client.query(
       `INSERT INTO invoices
          (customer_id, warehouse_id, subtotal, discount, total, amount_paid, status, note,
@@ -207,9 +360,9 @@ export async function createInvoice(req, res) {
 
     for (const l of lines) {
       await client.query(
-        `INSERT INTO invoice_items (invoice_id, product_id, quantity, unit_price, line_total)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [invoice.id, l.product_id, l.qty, l.price, l.lineTotal]
+        `INSERT INTO invoice_items (invoice_id, product_id, quantity, unit_price, line_total, cost_price)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [invoice.id, l.product_id, l.qty, l.price, l.lineTotal, l.cost]
       );
       await client.query(
         `UPDATE stock SET quantity = quantity - $1, updated_at = NOW()
@@ -223,13 +376,12 @@ export async function createInvoice(req, res) {
       );
     }
 
-    // Payments on old bills
     for (const a of allocations) {
       const newPaid = round2(Number(a.old.amount_paid) + a.pay);
       await client.query(
-        `INSERT INTO payments (customer_id, invoice_id, amount, note)
-         VALUES ($1, $2, $3, $4)`,
-        [customer_id, a.old.id, a.pay, `Received with ${invoice.invoice_no}`]
+        `INSERT INTO payments (customer_id, invoice_id, amount, method, note)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [customer_id, a.old.id, a.pay, method, `Received with ${invoice.invoice_no}`]
       );
       await client.query(
         `UPDATE invoices SET amount_paid = $1, status = $2, updated_at = NOW() WHERE id = $3`,
@@ -237,12 +389,11 @@ export async function createInvoice(req, res) {
       );
     }
 
-    // Payment on the new bill
     if (paid > 0) {
       await client.query(
-        `INSERT INTO payments (customer_id, invoice_id, amount, note)
-         VALUES ($1, $2, $3, 'Paid at sale')`,
-        [customer_id, invoice.id, paid]
+        `INSERT INTO payments (customer_id, invoice_id, amount, method, note)
+         VALUES ($1, $2, $3, $4, 'Paid at sale')`,
+        [customer_id, invoice.id, paid, method]
       );
     }
 
@@ -336,10 +487,12 @@ export async function getInvoice(req, res) {
 
 // ---------------------------------------------------------
 // POST /api/invoices/:id/payments
+// body: amount, method, note
 // ---------------------------------------------------------
 export async function addPayment(req, res) {
   const id = Number(req.params.id);
   const amount = round2(Number(req.body.amount));
+  const method = pickMethod(req.body.method);
   const { note } = req.body;
 
   if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid id' });
@@ -365,9 +518,9 @@ export async function addPayment(req, res) {
     }
 
     await client.query(
-      `INSERT INTO payments (customer_id, invoice_id, amount, note)
-       VALUES ($1, $2, $3, $4)`,
-      [invoice.customer_id, id, amount, note || null]
+      `INSERT INTO payments (customer_id, invoice_id, amount, method, note)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [invoice.customer_id, id, amount, method, note || null]
     );
 
     const newPaid = round2(Number(invoice.amount_paid) + amount);
@@ -415,7 +568,6 @@ export async function cancelInvoice(req, res) {
     );
 
     for (const it of items.rows) {
-      // Put the stock back (row is created again if it was removed)
       await client.query(
         `INSERT INTO stock (product_id, warehouse_id, quantity)
          VALUES ($1, $2, $3)
@@ -444,84 +596,5 @@ export async function cancelInvoice(req, res) {
     handleError(res, err);
   } finally {
     client.release();
-  }
-}
-
-// ---------------------------------------------------------
-// GET /api/invoices/customer/:customerId/ledger?from=&to=
-// ---------------------------------------------------------
-export async function getCustomerLedger(req, res) {
-  try {
-    const customerId = Number(req.params.customerId);
-    if (!Number.isInteger(customerId)) return res.status(400).json({ error: 'Invalid id' });
-    const { from, to } = req.query;
-
-    const cust = await pool.query('SELECT id, name, phone FROM customers WHERE id = $1', [
-      customerId,
-    ]);
-    if (cust.rowCount === 0) return res.status(404).json({ error: 'Customer not found' });
-
-    // Bills (debit) and payments (credit) in one list, oldest first.
-    // Cancelled bills are skipped. Payments of cancelled bills are skipped too.
-    const rowsRes = await pool.query(
-      `SELECT * FROM (
-         SELECT i.created_at AS date, i.id AS ref_id, 'bill' AS kind,
-                i.invoice_no AS detail, i.total AS debit, 0 AS credit
-         FROM invoices i
-         WHERE i.customer_id = $1 AND i.status <> 'cancelled'
-         UNION ALL
-         SELECT p.created_at, p.id, 'payment',
-                'Payment (' || i.invoice_no || ')', 0, p.amount
-         FROM payments p
-         JOIN invoices i ON i.id = p.invoice_id
-         WHERE p.customer_id = $1 AND i.status <> 'cancelled'
-       ) x
-       ORDER BY date, kind DESC, ref_id`,
-      [customerId]
-    );
-
-    // Running balance over ALL rows, then filter by date
-    let running = 0;
-    let all = rowsRes.rows.map((r) => {
-      running = round2(running + Number(r.debit) - Number(r.credit));
-      return { ...r, debit: Number(r.debit), credit: Number(r.credit), balance: running };
-    });
-
-    const fromD = from ? new Date(from) : null;
-    const toD = to ? new Date(new Date(to).getTime() + 24 * 3600 * 1000) : null;
-    const opening = fromD
-      ? all.filter((r) => new Date(r.date) < fromD).slice(-1)[0]?.balance ?? 0
-      : 0;
-    const rows = all.filter(
-      (r) => (!fromD || new Date(r.date) >= fromD) && (!toD || new Date(r.date) < toD)
-    );
-
-    const totalSale = round2(rows.reduce((s, r) => s + r.debit, 0));
-    const totalPaid = round2(rows.reduce((s, r) => s + r.credit, 0));
-
-    const open = await pool.query(
-      `SELECT id, invoice_no, created_at, total, amount_paid,
-              (total - amount_paid) AS balance, status
-       FROM invoices
-       WHERE customer_id = $1 AND status IN ('unpaid', 'partial')
-       ORDER BY id`,
-      [customerId]
-    );
-    const due = round2(open.rows.reduce((s, r) => s + Number(r.balance), 0));
-
-    res.json({
-      customer: cust.rows[0],
-      summary: {
-        total_sale: totalSale,
-        total_paid: totalPaid,
-        due,
-        open_bills: open.rowCount,
-        opening_balance: opening,
-      },
-      rows,
-      open_bills: open.rows,
-    });
-  } catch (err) {
-    handleError(res, err);
   }
 }
