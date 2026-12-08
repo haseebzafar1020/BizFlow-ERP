@@ -446,3 +446,82 @@ export async function cancelInvoice(req, res) {
     client.release();
   }
 }
+
+// ---------------------------------------------------------
+// GET /api/invoices/customer/:customerId/ledger?from=&to=
+// ---------------------------------------------------------
+export async function getCustomerLedger(req, res) {
+  try {
+    const customerId = Number(req.params.customerId);
+    if (!Number.isInteger(customerId)) return res.status(400).json({ error: 'Invalid id' });
+    const { from, to } = req.query;
+
+    const cust = await pool.query('SELECT id, name, phone FROM customers WHERE id = $1', [
+      customerId,
+    ]);
+    if (cust.rowCount === 0) return res.status(404).json({ error: 'Customer not found' });
+
+    // Bills (debit) and payments (credit) in one list, oldest first.
+    // Cancelled bills are skipped. Payments of cancelled bills are skipped too.
+    const rowsRes = await pool.query(
+      `SELECT * FROM (
+         SELECT i.created_at AS date, i.id AS ref_id, 'bill' AS kind,
+                i.invoice_no AS detail, i.total AS debit, 0 AS credit
+         FROM invoices i
+         WHERE i.customer_id = $1 AND i.status <> 'cancelled'
+         UNION ALL
+         SELECT p.created_at, p.id, 'payment',
+                'Payment (' || i.invoice_no || ')', 0, p.amount
+         FROM payments p
+         JOIN invoices i ON i.id = p.invoice_id
+         WHERE p.customer_id = $1 AND i.status <> 'cancelled'
+       ) x
+       ORDER BY date, kind DESC, ref_id`,
+      [customerId]
+    );
+
+    // Running balance over ALL rows, then filter by date
+    let running = 0;
+    let all = rowsRes.rows.map((r) => {
+      running = round2(running + Number(r.debit) - Number(r.credit));
+      return { ...r, debit: Number(r.debit), credit: Number(r.credit), balance: running };
+    });
+
+    const fromD = from ? new Date(from) : null;
+    const toD = to ? new Date(new Date(to).getTime() + 24 * 3600 * 1000) : null;
+    const opening = fromD
+      ? all.filter((r) => new Date(r.date) < fromD).slice(-1)[0]?.balance ?? 0
+      : 0;
+    const rows = all.filter(
+      (r) => (!fromD || new Date(r.date) >= fromD) && (!toD || new Date(r.date) < toD)
+    );
+
+    const totalSale = round2(rows.reduce((s, r) => s + r.debit, 0));
+    const totalPaid = round2(rows.reduce((s, r) => s + r.credit, 0));
+
+    const open = await pool.query(
+      `SELECT id, invoice_no, created_at, total, amount_paid,
+              (total - amount_paid) AS balance, status
+       FROM invoices
+       WHERE customer_id = $1 AND status IN ('unpaid', 'partial')
+       ORDER BY id`,
+      [customerId]
+    );
+    const due = round2(open.rows.reduce((s, r) => s + Number(r.balance), 0));
+
+    res.json({
+      customer: cust.rows[0],
+      summary: {
+        total_sale: totalSale,
+        total_paid: totalPaid,
+        due,
+        open_bills: open.rowCount,
+        opening_balance: opening,
+      },
+      rows,
+      open_bills: open.rows,
+    });
+  } catch (err) {
+    handleError(res, err);
+  }
+}

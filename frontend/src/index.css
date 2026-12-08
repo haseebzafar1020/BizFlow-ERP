@@ -755,3 +755,60 @@ li button:first-of-type {
   width: 100px;
   text-align: right;
 }
+
+/* ---------- Customer ledger ---------- */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin: 12px 0 20px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.card strong {
+  font-size: 22px;
+  color: var(--text);
+}
+
+.card.due {
+  background: #fff0cc;
+  border-color: #e8cf8a;
+}
+
+.card.due strong {
+  color: #8a6100;
+}
+
+th.num,
+td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 768px) {
+  .cards {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media print {
+  .sidebar,
+  .topbar {
+    display: none !important;
+  }
+  .card.due {
+    background: none;
+    border: 1px solid #000;
+  }
+}
