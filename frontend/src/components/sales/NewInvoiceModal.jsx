@@ -9,9 +9,11 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
   const [customers, setCustomers] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
   const [products, setProducts] = useState([]);
-  const [stockMap, setStockMap] = useState({}); // product_id -> quantity in chosen store
+  const [stockMap, setStockMap] = useState({});
   const [previous, setPrevious] = useState({ balance: 0, open_bills: 0 });
   const [applyPrevious, setApplyPrevious] = useState(true);
+  const [discountType, setDiscountType] = useState('amount'); // 'amount' or 'percent'
+  const [discountValue, setDiscountValue] = useState('');
 
   const [form, setForm] = useState({
     customer_id: '',
@@ -23,7 +25,6 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  // Load dropdown data once
   useEffect(() => {
     const init = async () => {
       try {
@@ -47,7 +48,6 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
     init();
   }, []);
 
-  // Stock of the chosen store
   useEffect(() => {
     if (!form.warehouse_id) return;
     api
@@ -62,7 +62,6 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
       .catch(() => setStockMap({}));
   }, [form.warehouse_id]);
 
-  // Previous balance of the chosen customer
   useEffect(() => {
     if (!form.customer_id) return;
     api
@@ -82,7 +81,6 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
   const addRow = () => setItems([...items, { ...emptyItem }]);
   const removeRow = (index) => setItems(items.filter((_, i) => i !== index));
 
-  // Price used for a row: typed price, otherwise product selling price
   const priceOf = (it) => {
     if (it.unit_price !== '') return Number(it.unit_price);
     const p = products.find((x) => x.id === Number(it.product_id));
@@ -90,7 +88,12 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
   };
 
   const lineTotal = (it) => priceOf(it) * Number(it.quantity || 0);
-  const total = items.reduce((sum, it) => sum + (it.product_id ? lineTotal(it) : 0), 0);
+
+  // Money calculations
+  const subtotal = items.reduce((sum, it) => sum + (it.product_id ? lineTotal(it) : 0), 0);
+  const dv = Number(discountValue || 0);
+  const discount = discountType === 'percent' ? Math.round(subtotal * dv) / 100 : dv;
+  const total = Math.max(subtotal - discount, 0);
 
   const prevBalance = Number(previous.balance || 0);
   const usedPrevious = applyPrevious ? prevBalance : 0;
@@ -104,6 +107,10 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
 
     const filled = items.filter((it) => it.product_id);
     if (filled.length === 0) return setError('Add at least one product');
+    if (discount > subtotal) return setError('Discount is more than subtotal');
+    if (discountType === 'percent' && dv > 100) {
+      return setError('Discount cannot be more than 100%');
+    }
     if (paid > payable) return setError('Amount received is more than total payable');
 
     const payload = {
@@ -111,6 +118,8 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
       warehouse_id: Number(form.warehouse_id),
       amount_received: paid,
       apply_to_previous: applyPrevious,
+      discount_type: discountType,
+      discount_value: dv,
       note: form.note,
       items: filled.map((it) => ({
         product_id: Number(it.product_id),
@@ -130,7 +139,6 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
     }
   };
 
-  // Products already picked in other rows
   const pickedIds = items.map((it) => Number(it.product_id));
 
   return (
@@ -223,6 +231,36 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
 
           <div className="bill-summary">
             <div className="bs-row">
+              <span>Subtotal</span>
+              <span>{money(subtotal)}</span>
+            </div>
+
+            <div className="bs-row">
+              <span>Discount</span>
+              <span className="discount-box">
+                <select value={discountType} onChange={(e) => setDiscountType(e.target.value)}>
+                  <option value="amount">Rs</option>
+                  <option value="percent">%</option>
+                </select>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="0"
+                  value={discountValue}
+                  onChange={(e) => setDiscountValue(e.target.value)}
+                />
+              </span>
+            </div>
+
+            {discount > 0 && (
+              <div className="bs-row bs-sub">
+                <span>Discount amount</span>
+                <span>- {money(discount)}</span>
+              </div>
+            )}
+
+            <div className="bs-row bs-total">
               <span>This bill</span>
               <span>{money(total)}</span>
             </div>

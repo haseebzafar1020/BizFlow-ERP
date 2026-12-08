@@ -126,6 +126,20 @@ const remainingAll = payable - receivedAtSale;
 
 <div className="bill-summary">
   <div className="bs-row">
+    
+    {Number(invoice.discount) > 0 && (
+  <>
+    <div className="bs-row">
+      <span>Subtotal</span>
+      <span>{money(invoice.subtotal)}</span>
+    </div>
+    <div className="bs-row bs-sub">
+      <span>Discount</span>
+      <span>- {money(invoice.discount)}</span>
+    </div>
+  </>
+)}
+    
     <span>This bill</span>
     <span>{money(invoice.total)}</span>
   </div>

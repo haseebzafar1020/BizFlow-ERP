@@ -44,12 +44,16 @@ export async function getCustomerBalance(req, res) {
 // ---------------------------------------------------------
 // POST /api/invoices
 // body: customer_id, warehouse_id, items, amount_received,
-//       apply_to_previous (default true), note
+//       apply_to_previous (default true),
+//       discount_type ('amount' | 'percent'), discount_value, note
 // ---------------------------------------------------------
 export async function createInvoice(req, res) {
   const { customer_id, warehouse_id, items, note } = req.body;
   const applyPrevious = req.body.apply_to_previous !== false;
   const received = round2(Number(req.body.amount_received ?? req.body.amount_paid ?? 0));
+
+  const discountType = req.body.discount_type === 'percent' ? 'percent' : 'amount';
+  const discountValue = round2(Number(req.body.discount_value || 0));
 
   if (!customer_id || !warehouse_id || !Array.isArray(items) || items.length === 0) {
     return res
@@ -58,6 +62,12 @@ export async function createInvoice(req, res) {
   }
   if (Number.isNaN(received) || received < 0) {
     return res.status(400).json({ error: 'amount_received must be 0 or more' });
+  }
+  if (Number.isNaN(discountValue) || discountValue < 0) {
+    return res.status(400).json({ error: 'discount_value must be 0 or more' });
+  }
+  if (discountType === 'percent' && discountValue > 100) {
+    return res.status(400).json({ error: 'Discount percent cannot be more than 100' });
   }
 
   const seen = new Set();
@@ -129,6 +139,15 @@ export async function createInvoice(req, res) {
       lines.push({ product_id: it.product_id, qty, price, lineTotal });
     }
 
+    // Discount: items total is the subtotal, bill total = subtotal - discount
+    const subtotal = total;
+    const discount =
+      discountType === 'percent' ? round2((subtotal * discountValue) / 100) : discountValue;
+    if (discount > subtotal) {
+      throw new HttpError(400, `Discount (${discount}) is more than subtotal (${subtotal})`);
+    }
+    total = round2(subtotal - discount);
+
     // Customer's old open bills (oldest first), locked while we split the money
     const oldRes = await client.query(
       `SELECT id, invoice_no, total, amount_paid
@@ -167,12 +186,15 @@ export async function createInvoice(req, res) {
     // Pass 2: write everything
     const inv = await client.query(
       `INSERT INTO invoices
-         (customer_id, warehouse_id, total, amount_paid, status, note, previous_balance, previous_paid)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         (customer_id, warehouse_id, subtotal, discount, total, amount_paid, status, note,
+          previous_balance, previous_paid)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING *`,
       [
         customer_id,
         warehouse_id,
+        subtotal,
+        discount,
         total,
         paid,
         computeStatus(total, paid),

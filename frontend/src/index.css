@@ -741,3 +741,17 @@ li button:first-of-type {
   width: auto !important;
   margin: 0 !important;
 }
+
+.discount-box {
+  display: flex;
+  gap: 6px;
+}
+
+.discount-box select {
+  width: 64px;
+}
+
+.discount-box input {
+  width: 100px;
+  text-align: right;
+}
