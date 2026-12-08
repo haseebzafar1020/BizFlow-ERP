@@ -1,0 +1,144 @@
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
+import api from '../../api/client';
+import { money } from './InvoicesTab';
+
+export default function ReturnModal({ invoice, onClose, onDone }) {
+  const [qtys, setQtys] = useState({});
+  const [method, setMethod] = useState('cash');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const subtotal = Number(invoice.subtotal);
+  const ratio = subtotal > 0 ? (subtotal - Number(invoice.discount)) / subtotal : 1;
+
+  const left = (it) => it.quantity - (it.returned_qty || 0);
+  const lineValue = (it) => Number(it.unit_price) * Number(qtys[it.id] || 0) * ratio;
+
+  const value = Math.min(
+    invoice.items.reduce((s, it) => s + lineValue(it), 0),
+    Number(invoice.total)
+  );
+  const newTotal = Number(invoice.total) - value;
+  const refund = Math.max(Number(invoice.amount_paid) - newTotal, 0);
+
+  const setQty = (it, v) => {
+    const n = Math.max(0, Math.min(Number(v) || 0, left(it)));
+    setQtys({ ...qtys, [it.id]: n || '' });
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    const items = invoice.items
+      .filter((it) => Number(qtys[it.id]) > 0)
+      .map((it) => ({ invoice_item_id: it.id, quantity: Number(qtys[it.id]) }));
+    if (items.length === 0) return setError('Enter a return quantity for at least one item');
+
+    setSaving(true);
+    try {
+      await api.post(`/invoices/${invoice.id}/returns`, {
+        items,
+        refund_method: method,
+        note,
+      });
+      onDone();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Could not save the return');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return createPortal(
+    <div className="modal-backdrop">
+      <div className="modal wide">
+        <h2>Return items: {invoice.invoice_no}</h2>
+
+        <form onSubmit={handleSubmit}>
+          <table>
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th className="num">Sold</th>
+                <th className="num">Can return</th>
+                <th className="num">Return qty</th>
+                <th className="num">Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              {invoice.items.map((it) => (
+                <tr key={it.id}>
+                  <td>{it.product_name}</td>
+                  <td className="num">{it.quantity}</td>
+                  <td className="num">{left(it)}</td>
+                  <td className="num">
+                    <input
+                      type="number"
+                      min="0"
+                      max={left(it)}
+                      disabled={left(it) === 0}
+                      value={qtys[it.id] || ''}
+                      onChange={(e) => setQty(it, e.target.value)}
+                      style={{ width: 80 }}
+                    />
+                  </td>
+                  <td className="num">{money(lineValue(it))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <div className="bill-summary">
+            <div className="bs-row bs-total">
+              <span>Return value</span>
+              <span>{money(value)}</span>
+            </div>
+            <div className="bs-row">
+              <span>Bill total after return</span>
+              <span>{money(newTotal)}</span>
+            </div>
+            <div className="bs-divider" />
+            <div className="bs-row bs-due">
+              <span>Cash refund to customer</span>
+              <span>{money(refund)}</span>
+            </div>
+            {refund > 0 && (
+              <div className="bs-row bs-sub">
+                <span>Refund method</span>
+                <select
+                  className="method-select"
+                  value={method}
+                  onChange={(e) => setMethod(e.target.value)}
+                >
+                  <option value="cash">Cash</option>
+                  <option value="bank">Bank</option>
+                  <option value="jazzcash">JazzCash</option>
+                  <option value="easypaisa">Easypaisa</option>
+                </select>
+              </div>
+            )}
+          </div>
+
+          <label>
+            Reason (optional)
+            <input value={note} onChange={(e) => setNote(e.target.value)} />
+          </label>
+
+          {error && <p className="error-text">{error}</p>}
+
+          <div className="modal-actions">
+            <button type="submit" disabled={saving}>
+              {saving ? 'Saving...' : 'Save return'}
+            </button>
+            <button type="button" className="secondary" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>,
+    document.body
+  );
+}

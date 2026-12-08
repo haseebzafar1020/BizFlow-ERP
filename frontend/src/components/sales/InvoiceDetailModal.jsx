@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../api/client';
 import { money } from './InvoicesTab';
-
+import ReturnModal from './ReturnModal';
 
 // Change these to your own shop details (shown only on the printed bill)
 const SHOP = {
@@ -14,7 +14,9 @@ const SHOP = {
 export default function InvoiceDetailModal({ id, onClose, onChanged }) {
   const [invoice, setInvoice] = useState(null);
   const [amount, setAmount] = useState('');
+  const [method, setMethod] = useState('cash');
   const [error, setError] = useState('');
+  const [showReturn, setShowReturn] = useState(false);
 
   const load = async () => {
     try {
@@ -33,7 +35,7 @@ export default function InvoiceDetailModal({ id, onClose, onChanged }) {
     e.preventDefault();
     setError('');
     try {
-      await api.post(`/invoices/${id}/payments`, { amount: Number(amount) });
+      await api.post(`/invoices/${id}/payments`, { amount: Number(amount), method });
       setAmount('');
       await load();
       onChanged();
@@ -72,10 +74,10 @@ export default function InvoiceDetailModal({ id, onClose, onChanged }) {
   const payable = Number(invoice.total) + prev;
   const receivedAtSale = Number(invoice.previous_paid || 0) + Number(invoice.amount_paid);
   const appliedOld = Number(invoice.previous_paid || 0);
-const appliedNew = Number(invoice.amount_paid || 0);
-const remainingNew = Number(invoice.total) - appliedNew;
-const remainingOld = prev - appliedOld;
-const remainingAll = payable - receivedAtSale;
+  const appliedNew = Number(invoice.amount_paid || 0);
+  const remainingNew = Number(invoice.total) - appliedNew;
+  const remainingOld = prev - appliedOld;
+  const remainingAll = payable - receivedAtSale;
 
   // The modal is rendered straight into <body> so that the print CSS
   // can hide the whole app (#root) and print only the bill.
@@ -108,6 +110,7 @@ const remainingAll = payable - receivedAtSale;
               <th>Qty</th>
               <th>Price</th>
               <th>Total</th>
+              <th>Returned</th>
             </tr>
           </thead>
           <tbody>
@@ -119,115 +122,134 @@ const remainingAll = payable - receivedAtSale;
                 <td>{it.quantity}</td>
                 <td>{money(it.unit_price)}</td>
                 <td>{money(it.line_total)}</td>
+                <td>{it.returned_qty > 0 ? it.returned_qty : '-'}</td>
               </tr>
             ))}
           </tbody>
         </table>
 
-<div className="bill-summary">
-  <div className="bs-row">
-    
-    {Number(invoice.discount) > 0 && (
-  <>
-    <div className="bs-row">
-      <span>Subtotal</span>
-      <span>{money(invoice.subtotal)}</span>
-    </div>
-    <div className="bs-row bs-sub">
-      <span>Discount</span>
-      <span>- {money(invoice.discount)}</span>
-    </div>
-  </>
-)}
-    
-    <span>This bill</span>
-    <span>{money(invoice.total)}</span>
-  </div>
+        <div className="bill-summary">
+          {Number(invoice.discount) > 0 && (
+            <>
+              <div className="bs-row">
+                <span>Subtotal</span>
+                <span>{money(invoice.subtotal)}</span>
+              </div>
+              <div className="bs-row bs-sub">
+                <span>Discount</span>
+                <span>- {money(invoice.discount)}</span>
+              </div>
+            </>
+          )}
 
-  {prev > 0 && (
-    <div className="bs-row">
-      <span>Previous balance</span>
-      <span>{money(prev)}</span>
-    </div>
-  )}
+          {Number(invoice.returned_amount) > 0 && (
+            <div className="bs-row bs-sub">
+              <span>Returned items</span>
+              <span>- {money(invoice.returned_amount)}</span>
+            </div>
+          )}
 
-  <div className="bs-row bs-total">
-    <span>Total payable</span>
-    <span>{money(payable)}</span>
-  </div>
+          <div className="bs-row">
+            <span>This bill</span>
+            <span>{money(invoice.total)}</span>
+          </div>
 
-  <div className="bs-divider" />
+          {prev > 0 && (
+            <div className="bs-row">
+              <span>Previous balance</span>
+              <span>{money(prev)}</span>
+            </div>
+          )}
 
-  <div className="bs-row bs-received">
-    <span>Received</span>
-    <span>- {money(receivedAtSale)}</span>
-  </div>
+          <div className="bs-row bs-total">
+            <span>Total payable</span>
+            <span>{money(payable)}</span>
+          </div>
 
-  {appliedOld > 0 && (
-    <div className="bs-row bs-sub">
-      <span>Applied to old bills</span>
-      <span>{money(appliedOld)}</span>
-    </div>
-  )}
-  <div className="bs-row bs-sub">
-    <span>Applied to this bill</span>
-    <span>{money(appliedNew)}</span>
-  </div>
+          <div className="bs-divider" />
 
-  <div className="bs-divider" />
+          <div className="bs-row bs-received">
+            <span>Received</span>
+            <span>- {money(receivedAtSale)}</span>
+          </div>
 
-  <div className="bs-row bs-due">
-    <span>Remaining balance</span>
-    <span>{invoice.status === 'cancelled' ? '-' : money(remainingAll)}</span>
-  </div>
+          {appliedOld > 0 && (
+            <div className="bs-row bs-sub">
+              <span>Applied to old bills</span>
+              <span>{money(appliedOld)}</span>
+            </div>
+          )}
+          <div className="bs-row bs-sub">
+            <span>Applied to this bill</span>
+            <span>{money(appliedNew)}</span>
+          </div>
 
-  {invoice.status !== 'cancelled' && prev > 0 && (
-    <>
-      <div className="bs-row bs-sub">
-        <span>This bill</span>
-        <span>{money(remainingNew)}</span>
-      </div>
-      <div className="bs-row bs-sub">
-        <span>Old bills</span>
-        <span>{money(remainingOld)}</span>
-      </div>
-    </>
-  )}
-</div>
+          <div className="bs-divider" />
 
-<h3>Payments</h3>
+          <div className="bs-row bs-due">
+            <span>Remaining balance</span>
+            <span>{invoice.status === 'cancelled' ? '-' : money(remainingAll)}</span>
+          </div>
 
-{invoice.payments.length === 0 ? (
-  <p className="muted">
-    No payment on this bill yet.
-    {appliedOld > 0 && ` (${money(appliedOld)} went to old bills.)`}
-  </p>
-) : (
-  <table>
-    <thead>
-      <tr>
-        <th>Date</th>
-        <th>Amount</th>
-        <th>Note</th>
-      </tr>
-    </thead>
-    <tbody>
-      {invoice.payments.map((p) => (
-        <tr key={p.id}>
-          <td>{new Date(p.created_at).toLocaleString()}</td>
-          <td>{money(p.amount)}</td>
-          <td>{p.note || '-'}</td>
-        </tr>
-      ))}
-    </tbody>
-  </table>
-)}
+          {invoice.status !== 'cancelled' && prev > 0 && (
+            <>
+              <div className="bs-row bs-sub">
+                <span>This bill</span>
+                <span>{money(remainingNew)}</span>
+              </div>
+              <div className="bs-row bs-sub">
+                <span>Old bills</span>
+                <span>{money(remainingOld)}</span>
+              </div>
+            </>
+          )}
+        </div>
+
+        <h3>Payments</h3>
+
+        {invoice.payments.length === 0 ? (
+          <p className="muted">
+            No payment on this bill yet.
+            {appliedOld > 0 && ` (${money(appliedOld)} went to old bills.)`}
+          </p>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Amount</th>
+                <th>Method</th>
+                <th>Note</th>
+              </tr>
+            </thead>
+            <tbody>
+              {invoice.payments.map((p) => (
+                <tr key={p.id}>
+                  <td>{new Date(p.created_at).toLocaleString()}</td>
+                  <td>{money(p.amount)}</td>
+                  <td style={{ textTransform: 'capitalize' }}>{p.method || '-'}</td>
+                  <td>{p.note || '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
 
         {/* Thank you line: visible only when printing */}
         <p className="print-only print-footer">Thank you for your business!</p>
 
         {canPay && (
           <form onSubmit={handlePayment} className="pay-form no-print">
+            <select
+              className="method-select"
+              value={method}
+              onChange={(e) => setMethod(e.target.value)}
+            >
+              <option value="cash">Cash</option>
+              <option value="bank">Bank</option>
+              <option value="jazzcash">JazzCash</option>
+              <option value="easypaisa">Easypaisa</option>
+            </select>
             <input
               type="number"
               min="0.01"
@@ -249,6 +271,11 @@ const remainingAll = payable - receivedAtSale;
             Print
           </button>
           {invoice.status !== 'cancelled' && (
+            <button type="button" className="secondary" onClick={() => setShowReturn(true)}>
+              Return items
+            </button>
+          )}
+          {invoice.status !== 'cancelled' && (
             <button className="danger" onClick={handleCancel}>
               Cancel invoice
             </button>
@@ -257,6 +284,18 @@ const remainingAll = payable - receivedAtSale;
             Close
           </button>
         </div>
+
+        {showReturn && (
+          <ReturnModal
+            invoice={invoice}
+            onClose={() => setShowReturn(false)}
+            onDone={async () => {
+              setShowReturn(false);
+              await load();
+              onChanged();
+            }}
+          />
+        )}
       </div>
     </div>,
     document.body
