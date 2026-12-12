@@ -198,18 +198,18 @@ export async function receiveCustomerPayment(req, res) {
 // POST /api/invoices
 // ---------------------------------------------------------
 export async function createInvoice(req, res) {
-  const { customer_id, warehouse_id, items, note } = req.body;
+  const { warehouse_id, items, note } = req.body;
+  let customer_id = req.body.customer_id; // empty means walk-in customer
   const applyPrevious = req.body.apply_to_previous !== false;
   const received = round2(Number(req.body.amount_received ?? req.body.amount_paid ?? 0));
   const method = pickMethod(req.body.payment_method);
+  const dueInput = /^\d{4}-\d{2}-\d{2}$/.test(req.body.due_date || '') ? req.body.due_date : null;
 
   const discountType = req.body.discount_type === 'percent' ? 'percent' : 'amount';
   const discountValue = round2(Number(req.body.discount_value || 0));
 
-  if (!customer_id || !warehouse_id || !Array.isArray(items) || items.length === 0) {
-    return res
-      .status(400)
-      .json({ error: 'customer_id, warehouse_id and at least one item are required' });
+  if (!warehouse_id || !Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'warehouse_id and at least one item are required' });
   }
   if (Number.isNaN(received) || received < 0) {
     return res.status(400).json({ error: 'amount_received must be 0 or more' });
@@ -222,6 +222,7 @@ export async function createInvoice(req, res) {
   }
 
   const seen = new Set();
+  const seenSerials = new Set();
   for (const it of items) {
     const q = Number(it.quantity);
     if (!it.product_id || !Number.isInteger(q) || q <= 0) {
@@ -233,17 +234,51 @@ export async function createInvoice(req, res) {
       return res.status(400).json({ error: 'Same product added twice. Merge the quantity' });
     }
     seen.add(it.product_id);
+
+    // Serial numbers (optional): the count must match the quantity
+    it._serials = (Array.isArray(it.serials) ? it.serials : [])
+      .map((s) => String(s).trim())
+      .filter(Boolean);
+    if (it._serials.length > 0 && it._serials.length !== q) {
+      return res
+        .status(400)
+        .json({ error: `Serial numbers (${it._serials.length}) must match quantity (${q})` });
+    }
+    for (const s of it._serials) {
+      const key = s.toLowerCase();
+      if (seenSerials.has(key)) {
+        return res.status(400).json({ error: `Serial "${s}" is entered twice` });
+      }
+      seenSerials.add(key);
+    }
+
+    const wm = Number(it.warranty_months || 0);
+    if (!Number.isInteger(wm) || wm < 0 || wm > 120) {
+      return res.status(400).json({ error: 'Warranty must be 0 to 120 months' });
+    }
+    it._warranty = wm;
   }
 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
 
+    // No customer sent: use the walk-in customer
+    if (!customer_id) {
+      const w = await client.query(
+        'SELECT id FROM customers WHERE is_walkin = true AND is_active = true LIMIT 1'
+      );
+      if (w.rowCount === 0) throw new HttpError(400, 'customer_id is required');
+      customer_id = w.rows[0].id;
+    }
+
     const cust = await client.query(
-      'SELECT id FROM customers WHERE id = $1 AND is_active = true',
+      'SELECT id, is_walkin FROM customers WHERE id = $1 AND is_active = true',
       [customer_id]
     );
     if (cust.rowCount === 0) throw new HttpError(404, 'Customer not found');
+    const isWalkin = cust.rows[0].is_walkin === true;
+    const useOld = applyPrevious && !isWalkin;
 
     const wh = await client.query(
       'SELECT id FROM warehouses WHERE id = $1 AND is_active = true',
@@ -277,6 +312,28 @@ export async function createInvoice(req, res) {
         );
       }
 
+      // A serial that is still sold on another live bill cannot be sold again
+      if (it._serials.length > 0) {
+        const dup = await client.query(
+          `SELECT s.serial_no, i.invoice_no
+           FROM invoice_item_serials s
+           JOIN invoice_items it2 ON it2.id = s.invoice_item_id
+           JOIN invoices i ON i.id = it2.invoice_id
+           WHERE LOWER(s.serial_no) = ANY($1::text[])
+             AND i.status <> 'cancelled'
+             AND COALESCE((SELECT SUM(ri.quantity) FROM sales_return_items ri
+                           WHERE ri.invoice_item_id = it2.id), 0) < it2.quantity
+           LIMIT 1`,
+          [it._serials.map((x) => x.toLowerCase())]
+        );
+        if (dup.rowCount > 0) {
+          throw new HttpError(
+            409,
+            `Serial "${dup.rows[0].serial_no}" is already sold on ${dup.rows[0].invoice_no}`
+          );
+        }
+      }
+
       const price =
         it.unit_price !== undefined && it.unit_price !== null && it.unit_price !== ''
           ? Number(it.unit_price)
@@ -293,6 +350,8 @@ export async function createInvoice(req, res) {
         price,
         lineTotal,
         cost: Number(p.rows[0].cost_price || 0),
+        serials: it._serials,
+        warranty: it._warranty,
       });
     }
 
@@ -304,22 +363,29 @@ export async function createInvoice(req, res) {
     }
     total = round2(subtotal - discount);
 
-    const oldRes = await client.query(
-      `SELECT id, invoice_no, total, amount_paid
-       FROM invoices
-       WHERE customer_id = $1 AND status IN ('unpaid', 'partial')
-       ORDER BY id
-       FOR UPDATE`,
-      [customer_id]
-    );
+    // Old open bills (never for the walk-in customer)
+    const oldRows = isWalkin
+      ? []
+      : (
+          await client.query(
+            `SELECT id, invoice_no, total, amount_paid
+             FROM invoices
+             WHERE customer_id = $1 AND status IN ('unpaid', 'partial')
+             ORDER BY id
+             FOR UPDATE`,
+            [customer_id]
+          )
+        ).rows;
+
     const previousBalance = round2(
-      oldRes.rows.reduce((s, r) => s + Number(r.total) - Number(r.amount_paid), 0)
+      oldRows.reduce((s, r) => s + Number(r.total) - Number(r.amount_paid), 0)
     );
 
+    // FIFO split: old bills first, the rest goes to the new bill
     let remaining = received;
     const allocations = [];
-    if (applyPrevious) {
-      for (const old of oldRes.rows) {
+    if (useOld) {
+      for (const old of oldRows) {
         if (remaining <= 0) break;
         const bal = round2(Number(old.total) - Number(old.amount_paid));
         const pay = round2(Math.min(bal, remaining));
@@ -333,15 +399,21 @@ export async function createInvoice(req, res) {
     const paid = remaining;
 
     if (paid > total) {
-      const maxPayable = applyPrevious ? round2(total + previousBalance) : total;
+      const maxPayable = useOld ? round2(total + previousBalance) : total;
       throw new HttpError(400, `Received amount is more than total payable (${maxPayable})`);
     }
+    if (isWalkin && paid < total) {
+      throw new HttpError(400, 'Walk-in customer must pay in full');
+    }
+
+    // Due date only makes sense when something stays unpaid
+    const dueDate = !isWalkin && round2(total - paid) > 0 ? dueInput : null;
 
     const inv = await client.query(
       `INSERT INTO invoices
          (customer_id, warehouse_id, subtotal, discount, total, amount_paid, status, note,
-          previous_balance, previous_paid)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+          previous_balance, previous_paid, due_date)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
        RETURNING *`,
       [
         customer_id,
@@ -354,16 +426,29 @@ export async function createInvoice(req, res) {
         note || null,
         previousBalance,
         previousPaid,
+        dueDate,
       ]
     );
     const invoice = inv.rows[0];
 
     for (const l of lines) {
-      await client.query(
-        `INSERT INTO invoice_items (invoice_id, product_id, quantity, unit_price, line_total, cost_price)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [invoice.id, l.product_id, l.qty, l.price, l.lineTotal, l.cost]
+      const itemRes = await client.query(
+        `INSERT INTO invoice_items
+           (invoice_id, product_id, quantity, unit_price, line_total, cost_price, warranty_months)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING id`,
+        [invoice.id, l.product_id, l.qty, l.price, l.lineTotal, l.cost, l.warranty]
       );
+      const itemId = itemRes.rows[0].id;
+
+      for (const sn of l.serials) {
+        await client.query(
+          `INSERT INTO invoice_item_serials (invoice_item_id, product_id, serial_no)
+           VALUES ($1, $2, $3)`,
+          [itemId, l.product_id, sn]
+        );
+      }
+
       await client.query(
         `UPDATE stock SET quantity = quantity - $1, updated_at = NOW()
          WHERE product_id = $2 AND warehouse_id = $3`,
@@ -413,37 +498,72 @@ export async function createInvoice(req, res) {
 }
 
 // ---------------------------------------------------------
-// GET /api/invoices
+// GET /api/invoices?status=&customer_id=&search=&from=&to=&overdue=1&page=&page_size=
+// Returns { rows, total_count, sum_total, sum_paid, page, page_size }
 // ---------------------------------------------------------
-
 export async function getInvoices(req, res) {
   try {
     const { status, customer_id, search, from, to } = req.query;
-    const limit = Math.min(Number(req.query.limit) || 100, 500);
+    const overdue = req.query.overdue === '1';
+    const pageSize = Math.min(Math.max(Number(req.query.page_size) || 50, 1), 200);
+    const page = Math.max(Number(req.query.page) || 1, 1);
 
-    const result = await pool.query(
+    const params = [status || null, customer_id || null, search || null, from || null, to || null, overdue];
+
+    // Search matches bill no, customer name or a serial / IMEI
+    const where = `
+      WHERE ($1::text IS NULL OR i.status = $1)
+        AND ($2::int  IS NULL OR i.customer_id = $2)
+        AND ($3::text IS NULL
+             OR i.invoice_no ILIKE '%' || $3 || '%'
+             OR c.name ILIKE '%' || $3 || '%'
+             OR EXISTS (SELECT 1
+                        FROM invoice_items it2
+                        JOIN invoice_item_serials s ON s.invoice_item_id = it2.id
+                        WHERE it2.invoice_id = i.id AND s.serial_no ILIKE '%' || $3 || '%'))
+        AND ($4::date IS NULL OR i.created_at >= $4::date)
+        AND ($5::date IS NULL OR i.created_at < $5::date + 1)
+        AND (NOT $6::boolean
+             OR (i.due_date < CURRENT_DATE AND i.status IN ('unpaid', 'partial')))`;
+
+    const sums = await pool.query(
+      `SELECT COUNT(*)::int AS count,
+              COALESCE(SUM(i.total) FILTER (WHERE i.status <> 'cancelled'), 0) AS sum_total,
+              COALESCE(SUM(i.amount_paid) FILTER (WHERE i.status <> 'cancelled'), 0) AS sum_paid
+       FROM invoices i
+       JOIN customers c ON c.id = i.customer_id
+       ${where}`,
+      params
+    );
+
+    const rows = await pool.query(
       `SELECT i.*,
+              to_char(i.due_date, 'YYYY-MM-DD') AS due_date,
               c.name AS customer_name,
               w.name AS warehouse_name,
               (i.total - i.amount_paid) AS balance
        FROM invoices i
        JOIN customers c ON c.id = i.customer_id
        JOIN warehouses w ON w.id = i.warehouse_id
-       WHERE ($1::text IS NULL OR i.status = $1)
-         AND ($2::int  IS NULL OR i.customer_id = $2)
-         AND ($3::text IS NULL OR i.invoice_no ILIKE '%' || $3 || '%'
-                               OR c.name ILIKE '%' || $3 || '%')
-         AND ($4::date IS NULL OR i.created_at >= $4::date)
-         AND ($5::date IS NULL OR i.created_at < $5::date + 1)
+       ${where}
        ORDER BY i.id DESC
-       LIMIT $6`,
-      [status || null, customer_id || null, search || null, from || null, to || null, limit]
+       LIMIT $7 OFFSET $8`,
+      [...params, pageSize, (page - 1) * pageSize]
     );
-    res.json(result.rows);
+
+    res.json({
+      rows: rows.rows,
+      total_count: sums.rows[0].count,
+      sum_total: Number(sums.rows[0].sum_total),
+      sum_paid: Number(sums.rows[0].sum_paid),
+      page,
+      page_size: pageSize,
+    });
   } catch (err) {
     handleError(res, err);
   }
 }
+
 // ---------------------------------------------------------
 // GET /api/invoices/:id
 // ---------------------------------------------------------
@@ -454,6 +574,7 @@ export async function getInvoice(req, res) {
 
     const inv = await pool.query(
       `SELECT i.*,
+              to_char(i.due_date, 'YYYY-MM-DD') AS due_date,
               c.name AS customer_name,
               w.name AS warehouse_name,
               (i.total - i.amount_paid) AS balance
@@ -468,7 +589,10 @@ export async function getInvoice(req, res) {
     const items = await pool.query(
       `SELECT it.*, p.name AS product_name, p.sku,
               COALESCE((SELECT SUM(ri.quantity) FROM sales_return_items ri
-                        WHERE ri.invoice_item_id = it.id), 0)::int AS returned_qty
+                        WHERE ri.invoice_item_id = it.id), 0)::int AS returned_qty,
+              COALESCE((SELECT ARRAY_AGG(s.serial_no ORDER BY s.id)
+                        FROM invoice_item_serials s
+                        WHERE s.invoice_item_id = it.id), ARRAY[]::text[]) AS serials
        FROM invoice_items it
        JOIN products p ON p.id = it.product_id
        WHERE it.invoice_id = $1
@@ -496,7 +620,6 @@ export async function getInvoice(req, res) {
     handleError(res, err);
   }
 }
-
 // ---------------------------------------------------------
 // POST /api/invoices/:id/payments
 // body: amount, method, note
@@ -557,9 +680,11 @@ export async function addPayment(req, res) {
 
 // ---------------------------------------------------------
 // POST /api/invoices/:id/cancel
+// body: refund_method (optional)
 // ---------------------------------------------------------
 export async function cancelInvoice(req, res) {
   const id = Number(req.params.id);
+  const method = pickMethod(req.body?.refund_method);
   if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid id' });
 
   const client = await pool.connect();
@@ -574,12 +699,20 @@ export async function cancelInvoice(req, res) {
       throw new HttpError(409, 'Invoice is already cancelled');
     }
 
+    // Only the quantity that was not already returned goes back to stock
     const items = await client.query(
-      'SELECT product_id, quantity FROM invoice_items WHERE invoice_id = $1 ORDER BY product_id',
+      `SELECT it.product_id,
+              (it.quantity - COALESCE((SELECT SUM(ri.quantity) FROM sales_return_items ri
+                                       WHERE ri.invoice_item_id = it.id), 0))::int AS quantity
+       FROM invoice_items it
+       WHERE it.invoice_id = $1
+       ORDER BY it.product_id`,
       [id]
     );
 
     for (const it of items.rows) {
+      if (it.quantity <= 0) continue;
+
       await client.query(
         `INSERT INTO stock (product_id, warehouse_id, quantity)
          VALUES ($1, $2, $3)
@@ -595,14 +728,25 @@ export async function cancelInvoice(req, res) {
       );
     }
 
+    // Money the customer paid on this bill goes back as a cash refund
+    const paid = round2(Number(invoice.amount_paid));
+    if (paid > 0) {
+      await client.query(
+        `INSERT INTO payments (customer_id, invoice_id, amount, method, note)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [invoice.customer_id, id, -paid, method, `Refund on cancel ${invoice.invoice_no}`]
+      );
+    }
+
     const updated = await client.query(
-      `UPDATE invoices SET status = 'cancelled', updated_at = NOW()
+      `UPDATE invoices
+       SET status = 'cancelled', amount_paid = 0, updated_at = NOW()
        WHERE id = $1 RETURNING *`,
       [id]
     );
 
     await client.query('COMMIT');
-    res.json(updated.rows[0]);
+    res.json({ ...updated.rows[0], refunded: paid });
   } catch (err) {
     await client.query('ROLLBACK');
     handleError(res, err);
@@ -735,5 +879,34 @@ export async function createReturn(req, res) {
     handleError(res, err);
   } finally {
     client.release();
+  }
+}
+
+// ---------------------------------------------------------
+// PUT /api/invoices/:id/due-date    body: { due_date: 'YYYY-MM-DD' | null }
+// ---------------------------------------------------------
+export async function setDueDate(req, res) {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) return res.status(400).json({ error: 'Invalid id' });
+
+    const raw = req.body.due_date;
+    const due = raw === undefined || raw === null || raw === '' ? null : raw;
+    if (due !== null && !/^\d{4}-\d{2}-\d{2}$/.test(due)) {
+      return res.status(400).json({ error: 'due_date must be YYYY-MM-DD' });
+    }
+
+    const r = await pool.query(
+      `UPDATE invoices SET due_date = $1, updated_at = NOW()
+       WHERE id = $2 AND status <> 'cancelled'
+       RETURNING id, to_char(due_date, 'YYYY-MM-DD') AS due_date`,
+      [due, id]
+    );
+    if (r.rowCount === 0) {
+      return res.status(404).json({ error: 'Invoice not found or cancelled' });
+    }
+    res.json(r.rows[0]);
+  } catch (err) {
+    handleError(res, err);
   }
 }

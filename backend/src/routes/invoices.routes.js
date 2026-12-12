@@ -6,9 +6,10 @@ import {
   getCustomerBalance,
   getCustomerLedger,
   receiveCustomerPayment,
-  addPayment,
-  cancelInvoice,
   createReturn,
+  addPayment,
+  setDueDate,
+  cancelInvoice,
 } from '../controllers/invoices.controller.js';
 
 const router = Router();
@@ -20,7 +21,8 @@ router.get('/customer/:customerId/ledger', getCustomerLedger);
 router.post('/customer/:customerId/payments', receiveCustomerPayment);
 router.get('/:id', getInvoice);
 router.post('/:id/payments', addPayment);
-router.post('/:id/cancel', cancelInvoice);
 router.post('/:id/returns', createReturn);
+router.put('/:id/due-date', setDueDate);
+router.post('/:id/cancel', cancelInvoice);
 
 export default router;

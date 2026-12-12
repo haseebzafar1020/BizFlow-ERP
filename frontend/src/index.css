@@ -879,3 +879,210 @@ td.num {
 .bs-received .bs-input {
   width: 120px;
 }
+
+/* ---------- Invoice list filters ---------- */
+.filters-wrap {
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+
+.date-field {
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.quick-dates {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.list-summary {
+  margin: 0 0 10px;
+}
+
+/* ---------- New invoice helpers ---------- */
+.inline-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.inline-row select {
+  flex: 1;
+}
+
+.inline-row button {
+  white-space: nowrap;
+  margin-top: 4px;
+}
+
+.shortcuts {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+
+/* ---------- Thermal receipt (58mm / 80mm) ---------- */
+.receipt-print {
+  display: none;
+}
+
+@media print {
+  body[data-print="thermal"] #root,
+  body[data-print="thermal"] .modal-backdrop {
+    display: none !important;
+  }
+
+  body[data-print="thermal"] .receipt-print {
+    display: block;
+    margin: 0 auto;
+    color: #000;
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+
+  .receipt-print[data-width="80"] {
+    width: 72mm;
+  }
+
+  .receipt-print[data-width="58"] {
+    width: 48mm;
+    font-size: 11px;
+  }
+
+  .r-center {
+    text-align: center;
+  }
+
+  .r-bold {
+    font-weight: 700;
+  }
+
+  .r-big {
+    font-size: 15px;
+  }
+
+  .r-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .r-line {
+    margin: 5px 0;
+    border-top: 1px dashed #000;
+  }
+
+  .r-item {
+    margin-bottom: 3px;
+  }
+}
+.badge.returned { background: #e8def8; color: #5b3a99; }
+
+.warn-text {
+  margin: 8px 0;
+  padding: 8px 12px;
+  background: #fff0cc;
+  border: 1px solid #e8cf8a;
+  border-radius: 6px;
+  color: #8a6100;
+  font-size: 13px;
+}
+
+/* ---------- Reports, serials, due date, pager ---------- */
+.item-block {
+  margin-bottom: 8px;
+}
+
+.link-btn {
+  margin: 2px 0 0;
+  padding: 2px 0;
+  background: transparent;
+  color: var(--primary);
+  font-size: 13px;
+  text-decoration: underline;
+}
+
+.link-btn:hover {
+  background: transparent;
+  color: var(--primary-dark);
+}
+
+.item-extra {
+  display: grid;
+  grid-template-columns: 1fr 160px;
+  gap: 12px;
+  margin: 6px 0 4px;
+  padding: 10px;
+  background: #f4f7fa;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.item-extra textarea {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+  resize: vertical;
+}
+
+.item-note {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.due-row {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.due-row label {
+  margin: 0;
+}
+
+.overdue-text {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 14px 0;
+}
+
+.table-total td {
+  background: #eaf0f6;
+  font-weight: 700;
+}
+
+.badge.returned { background: #e8def8; color: #5b3a99; }
+
+.warn-text {
+  margin: 8px 0;
+  padding: 8px 12px;
+  background: #fff0cc;
+  border: 1px solid #e8cf8a;
+  border-radius: 6px;
+  color: #8a6100;
+  font-size: 13px;
+}
+
+@media (max-width: 768px) {
+  .item-extra {
+    grid-template-columns: 1fr;
+  }
+}
