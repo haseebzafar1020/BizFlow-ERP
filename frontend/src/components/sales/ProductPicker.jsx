@@ -64,10 +64,11 @@ export default function ProductPicker({ products, stockMap, value, pickedIds, on
       const exact = products.find((p) => (p.sku || '').toLowerCase() === q);
       if (q && exact) return choose(exact);
       if (filtered[active]) choose(filtered[active]);
-    } else if (e.key === 'Escape') {
-      setOpen(false);
-      setQuery('');
-    }
+ } else if (e.key === 'Escape') {
+  if (open) e.preventDefault();
+  setOpen(false);
+  setQuery('');
+}
   };
 
   return (

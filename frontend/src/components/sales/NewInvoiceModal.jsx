@@ -1,9 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import api from '../../api/client';
 import { money } from './InvoicesTab';
 import ProductPicker from './ProductPicker';
+import QuickCustomerModal from './QuickCustomerModal';
 
 const emptyItem = { product_id: '', quantity: 1, unit_price: '' };
+
+const isWalkinCustomer = (c) =>
+  !!c && (c.is_walkin === true || /walk[\s-]*in/i.test(c.name || ''));
+
+const readPrintAfter = () => {
+  try {
+    return localStorage.getItem('printAfterSave') !== 'no';
+  } catch {
+    return true;
+  }
+};
 
 export default function NewInvoiceModal({ onClose, onSaved }) {
   const [customers, setCustomers] = useState([]);
@@ -12,10 +24,11 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
   const [stockMap, setStockMap] = useState({});
   const [previous, setPrevious] = useState({ balance: 0, open_bills: 0 });
   const [applyPrevious, setApplyPrevious] = useState(true);
-  const [discountType, setDiscountType] = useState('amount'); // 'amount' or 'percent'
+  const [discountType, setDiscountType] = useState('amount');
   const [discountValue, setDiscountValue] = useState('');
   const [method, setMethod] = useState('cash');
-  
+  const [printAfter, setPrintAfter] = useState(readPrintAfter());
+  const [showCust, setShowCust] = useState(false);
 
   const [form, setForm] = useState({
     customer_id: '',
@@ -27,6 +40,11 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
+  const formRef = useRef(null);
+  const modalRef = useRef(null);
+  const receivedRef = useRef(null);
+
+  // Load dropdown data once. Walk-in customer is selected by default.
   useEffect(() => {
     const init = async () => {
       try {
@@ -38,9 +56,10 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
         setCustomers(c.data);
         setWarehouses(w.data);
         setProducts(p.data);
+        const walkin = c.data.find(isWalkinCustomer) || c.data[0];
         setForm((f) => ({
           ...f,
-          customer_id: c.data[0]?.id || '',
+          customer_id: walkin?.id || '',
           warehouse_id: w.data[0]?.id || '',
         }));
       } catch {
@@ -49,6 +68,9 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
     };
     init();
   }, []);
+
+  const selectedCustomer = customers.find((c) => c.id === Number(form.customer_id));
+  const isWalkin = isWalkinCustomer(selectedCustomer);
 
   useEffect(() => {
     if (!form.warehouse_id) return;
@@ -64,24 +86,38 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
       .catch(() => setStockMap({}));
   }, [form.warehouse_id]);
 
+  // Previous balance (never for the walk-in customer)
   useEffect(() => {
     if (!form.customer_id) return;
+    if (isWalkin) {
+      setPrevious({ balance: 0, open_bills: 0 });
+      return;
+    }
     api
       .get(`/invoices/customer/${form.customer_id}/balance`)
       .then((res) => setPrevious(res.data))
       .catch(() => setPrevious({ balance: 0, open_bills: 0 }));
-  }, [form.customer_id]);
+  }, [form.customer_id, isWalkin]);
 
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
 
   const updateItem = (index, field, value) => {
-    setItems(items.map((it, i) => (i === index ? { ...it, [field]: value } : it)));
+    setItems((prev) => prev.map((it, i) => (i === index ? { ...it, [field]: value } : it)));
   };
 
-  const addRow = () => setItems([...items, { ...emptyItem }]);
-  const removeRow = (index) => setItems(items.filter((_, i) => i !== index));
+  const addRow = () => setItems((prev) => [...prev, { ...emptyItem }]);
+  const removeRow = (index) => setItems((prev) => prev.filter((_, i) => i !== index));
+
+  // Add a row and put the cursor in its product box
+  const addRowAndFocus = () => {
+    addRow();
+    setTimeout(() => {
+      const boxes = modalRef.current?.querySelectorAll('.picker input');
+      boxes?.[boxes.length - 1]?.focus();
+    }, 50);
+  };
 
   const priceOf = (it) => {
     if (it.unit_price !== '') return Number(it.unit_price);
@@ -97,7 +133,7 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
   const discount = discountType === 'percent' ? Math.round(subtotal * dv) / 100 : dv;
   const total = Math.max(subtotal - discount, 0);
 
-  const prevBalance = Number(previous.balance || 0);
+  const prevBalance = isWalkin ? 0 : Number(previous.balance || 0);
   const usedPrevious = applyPrevious ? prevBalance : 0;
   const payable = total + usedPrevious;
   const paid = Number(form.amount_paid || 0);
@@ -105,6 +141,7 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
     setError('');
 
     const filled = items.filter((it) => it.product_id);
@@ -114,12 +151,15 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
       return setError('Discount cannot be more than 100%');
     }
     if (paid > payable) return setError('Amount received is more than total payable');
+    if (isWalkin && paid + 0.005 < payable) {
+      return setError('Walk-in customer must pay in full');
+    }
 
     const payload = {
       customer_id: Number(form.customer_id),
       warehouse_id: Number(form.warehouse_id),
       amount_received: paid,
-      apply_to_previous: applyPrevious,
+      apply_to_previous: applyPrevious && !isWalkin,
       discount_type: discountType,
       discount_value: dv,
       payment_method: method,
@@ -133,8 +173,8 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
 
     setSaving(true);
     try {
-      await api.post('/invoices', payload);
-      onSaved();
+      const res = await api.post('/invoices', payload);
+      onSaved(res.data.id, printAfter);
     } catch (err) {
       setError(err.response?.data?.error || 'Could not save the invoice');
     } finally {
@@ -142,24 +182,77 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
     }
   };
 
+  // After a quick customer is created: reload the list and select it
+  const handleCustomerCreated = async (created, name) => {
+    try {
+      const list = await api.get('/customers');
+      setCustomers(list.data);
+      const id =
+        created?.id || [...list.data].reverse().find((c) => c.name === name)?.id;
+      if (id) setForm((f) => ({ ...f, customer_id: id }));
+    } catch {
+      /* the list will refresh next time */
+    }
+    setShowCust(false);
+  };
+
+  // Keyboard shortcuts: Ctrl+S save, F2 add item, F4 amount received, Esc close
+  useEffect(() => {
+    const onKey = (e) => {
+      if (showCust) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        formRef.current?.requestSubmit();
+      } else if (e.key === 'F2') {
+        e.preventDefault();
+        addRowAndFocus();
+      } else if (e.key === 'F4') {
+        e.preventDefault();
+        receivedRef.current?.focus();
+        receivedRef.current?.select();
+      } else if (e.key === 'Escape' && !e.defaultPrevented && e.target.tagName !== 'SELECT') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   const pickedIds = items.map((it) => Number(it.product_id));
 
   return (
     <div className="modal-backdrop">
-      <div className="modal wide">
+      <div className="modal wide" ref={modalRef}>
         <h2>New Invoice</h2>
 
-        <form onSubmit={handleSubmit}>
+        <form
+          ref={formRef}
+          onSubmit={handleSubmit}
+          onKeyDown={(e) => {
+            // Enter must not save the bill by mistake (use Ctrl+S)
+            if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault();
+          }}
+        >
           <div className="two-cols">
             <label>
               Customer
-              <select name="customer_id" value={form.customer_id} onChange={handleChange} required>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+              <div className="inline-row">
+                <select
+                  name="customer_id"
+                  value={form.customer_id}
+                  onChange={handleChange}
+                  required
+                >
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <button type="button" className="secondary" onClick={() => setShowCust(true)}>
+                  + New
+                </button>
+              </div>
             </label>
 
             <label>
@@ -173,6 +266,10 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
               </select>
             </label>
           </div>
+
+          {isWalkin && (
+            <p className="muted">Walk-in customer: poora payment zaroori hai, udhaar nahi.</p>
+          )}
 
           <h3>Items</h3>
           {items.map((it, index) => (
@@ -217,8 +314,8 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
             </div>
           ))}
 
-          <button type="button" className="secondary" onClick={addRow}>
-            + Add item
+          <button type="button" className="secondary" onClick={addRowAndFocus}>
+            + Add item (F2)
           </button>
 
           {prevBalance > 0 && (
@@ -286,31 +383,41 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
 
             <div className="bs-divider" />
 
-          <div className="bs-row bs-received">
-  <span>Amount received now</span>
-  <span className="discount-box">
-    <select
-      className="method-select"
-      value={method}
-      onChange={(e) => setMethod(e.target.value)}
-    >
-      <option value="cash">Cash</option>
-      <option value="bank">Bank</option>
-      <option value="jazzcash">JazzCash</option>
-      <option value="easypaisa">Easypaisa</option>
-    </select>
-    <input
-      className="bs-input"
-      type="number"
-      name="amount_paid"
-      min="0"
-      step="0.01"
-      placeholder="0"
-      value={form.amount_paid}
-      onChange={handleChange}
-    />
-  </span>
-</div>
+            <div className="bs-row bs-received">
+              <span>Amount received now (F4)</span>
+              <span className="discount-box">
+                <select
+                  className="method-select"
+                  value={method}
+                  onChange={(e) => setMethod(e.target.value)}
+                >
+                  <option value="cash">Cash</option>
+                  <option value="bank">Bank</option>
+                  <option value="jazzcash">JazzCash</option>
+                  <option value="easypaisa">Easypaisa</option>
+                </select>
+                <input
+                  ref={receivedRef}
+                  className="bs-input"
+                  type="number"
+                  name="amount_paid"
+                  min="0"
+                  step="0.01"
+                  placeholder="0"
+                  value={form.amount_paid}
+                  onChange={handleChange}
+                />
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() =>
+                    setForm({ ...form, amount_paid: String(Math.round(payable * 100) / 100) })
+                  }
+                >
+                  Full
+                </button>
+              </span>
+            </div>
 
             <div className="bs-divider" />
 
@@ -325,18 +432,45 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
             <input name="note" value={form.note} onChange={handleChange} />
           </label>
 
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={printAfter}
+              onChange={(e) => {
+                setPrintAfter(e.target.checked);
+                try {
+                  localStorage.setItem('printAfterSave', e.target.checked ? 'yes' : 'no');
+                } catch {
+                  /* ignore */
+                }
+              }}
+            />
+            Save ke baad foran print karein
+          </label>
+
           {error && <p className="error-text">{error}</p>}
 
           <div className="modal-actions">
             <button type="submit" disabled={saving}>
-              {saving ? 'Saving...' : 'Save Invoice'}
+              {saving ? 'Saving...' : 'Save Invoice (Ctrl+S)'}
             </button>
             <button type="button" className="secondary" onClick={onClose}>
-              Cancel
+              Cancel (Esc)
             </button>
           </div>
+
+          <p className="muted shortcuts">
+            Ctrl+S Save | F2 Add item | F4 Amount received | Esc Close
+          </p>
         </form>
       </div>
+
+      {showCust && (
+        <QuickCustomerModal
+          onClose={() => setShowCust(false)}
+          onCreated={handleCustomerCreated}
+        />
+      )}
     </div>
   );
 }
