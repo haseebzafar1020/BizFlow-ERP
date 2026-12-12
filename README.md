@@ -1,16 +1,17 @@
-# ERP System
+# Bizzflow ERP
 
-A simple ERP built step by step to learn full-stack development.
+A simple ERP for a small electronics shop, built step by step.
 
-**Stack:** React (Vite) · Node.js + Express · PostgreSQL
+**Stack:** React (Vite) | Node.js + Express | PostgreSQL
 
 ## Project structure
 
 ```
-project/
+Bizzflow-ERP/
 ├── backend/     Express API
 ├── frontend/    React app
 ├── database/    SQL migrations and seeds
+├── docs/        Guides (SALES_GUIDE.md explains the sales code)
 └── README.md
 ```
 
@@ -18,35 +19,66 @@ Each folder has its own README with details.
 
 ## Quick start
 
-1. **Database:** create the database and run the SQL files (see `database/README.md`).
+1. **Database:** create `erp_db` and run every file in `database/migrations/` in order (001 to 014). See `database/README.md`.
 2. **Backend:**
    ```bash
    cd backend
    npm install
+   cp .env.sample .env     # Windows: copy .env.sample .env
    npm run dev
    ```
-   API runs on http://localhost:5000
+   API: http://localhost:5000
 3. **Frontend:**
    ```bash
    cd frontend
    npm install
    npm run dev
    ```
-   App runs on http://localhost:5173
+   App: http://localhost:5173
 
-## Progress
+## What is built
 
 | Module | Status |
 | --- | --- |
 | Inventory: categories, products, stores, stock, history | Done |
-| App layout: hamburger menu and sidebar | Done |
-| Customers and Suppliers | Coming next |
-| Sales orders | Planned |
-| Purchase orders | Planned |
-| Invoices and reports | Planned |
+| App layout: top bar, hamburger menu, sidebar | Done |
+| Customers (with one Walk-in customer) | Done |
+| Sales | Done (see below) |
+| Suppliers and Purchases | Next |
+| Dashboard and profit report | Planned |
 | Login and roles | Planned |
+| Backup and data import | Planned |
 
-## Notes
+### Sales features
 
-- Never commit `.env` (it has the database password). Use `.env.sample` as a template.
-- Deleting a product, store, customer or supplier is a soft delete (`is_active = false`), so old history is kept.
+- Invoices: stock goes down, bill number is created by the database (INV-000001)
+- Discount in rupees or percent
+- Payments in parts, with method (cash, bank, JazzCash, Easypaisa)
+- Previous balance on a new bill, paid oldest bill first (FIFO)
+- Customer ledger (khata) with running balance and print
+- Receive a payment from the ledger without making a new bill
+- Sales return (stock comes back, cash refund)
+- Cancel invoice (stock comes back, paid money is refunded)
+- Walk-in customer by default (must pay in full)
+- Quick "new customer" popup inside the invoice
+- Serial number / IMEI and warranty per item
+- Due date and overdue bills
+- Daily closing report and receivables report (with aging)
+- Print: A4 bill, thermal receipt 58mm or 80mm, auto print after save
+- Date filter, search (bill, customer, serial), pagination
+- Keyboard shortcuts (N, /, Ctrl+S, F2, F4, Esc)
+- Warning when selling below cost
+
+## Git workflow
+
+- `main`: stable code only, changed through a pull request
+- `develop`: daily work. When a milestone is tested, open a PR from `develop` to `main`
+- Small commits with a clear message (`feat(...)`, `fix(...)`, `docs(...)`)
+- A new migration must be run on the database before the new code is used
+
+## Important notes
+
+- Never commit `.env` (it has the database password). Use `.env.sample`.
+- Records are never hard deleted. Products, stores, customers use `is_active = false`. Bills are cancelled, not deleted.
+- Migration files that already ran are never edited. A change is a new numbered file.
+- Money rules and debugging help: `docs/SALES_GUIDE.md`.
