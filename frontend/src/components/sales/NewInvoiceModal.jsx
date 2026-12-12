@@ -4,7 +4,7 @@ import { money } from './InvoicesTab';
 import ProductPicker from './ProductPicker';
 import QuickCustomerModal from './QuickCustomerModal';
 
-const emptyItem = { product_id: '', quantity: 1, unit_price: '' };
+const emptyItem = { product_id: '', quantity: 1, unit_price: '', serials: '', warranty: '', open: false };
 
 const isWalkinCustomer = (c) =>
   !!c && (c.is_walkin === true || /walk[\s-]*in/i.test(c.name || ''));
@@ -17,6 +17,21 @@ const readPrintAfter = () => {
   }
 };
 
+const serialList = (it) =>
+  it.serials
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+const ymd = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+const inDays = (n) => {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return ymd(d);
+};
+
 export default function NewInvoiceModal({ onClose, onSaved }) {
   const [customers, setCustomers] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
@@ -27,6 +42,7 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
   const [discountType, setDiscountType] = useState('amount');
   const [discountValue, setDiscountValue] = useState('');
   const [method, setMethod] = useState('cash');
+  const [dueDate, setDueDate] = useState('');
   const [printAfter, setPrintAfter] = useState(readPrintAfter());
   const [showCust, setShowCust] = useState(false);
 
@@ -44,7 +60,6 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
   const modalRef = useRef(null);
   const receivedRef = useRef(null);
 
-  // Load dropdown data once. Walk-in customer is selected by default.
   useEffect(() => {
     const init = async () => {
       try {
@@ -86,7 +101,6 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
       .catch(() => setStockMap({}));
   }, [form.warehouse_id]);
 
-  // Previous balance (never for the walk-in customer)
   useEffect(() => {
     if (!form.customer_id) return;
     if (isWalkin) {
@@ -110,7 +124,6 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
   const addRow = () => setItems((prev) => [...prev, { ...emptyItem }]);
   const removeRow = (index) => setItems((prev) => prev.filter((_, i) => i !== index));
 
-  // Add a row and put the cursor in its product box
   const addRowAndFocus = () => {
     addRow();
     setTimeout(() => {
@@ -123,6 +136,11 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
     if (it.unit_price !== '') return Number(it.unit_price);
     const p = products.find((x) => x.id === Number(it.product_id));
     return p ? Number(p.selling_price) : 0;
+  };
+
+  const costOf = (it) => {
+    const p = products.find((x) => x.id === Number(it.product_id));
+    return p ? Number(p.cost_price || 0) : 0;
   };
 
   const lineTotal = (it) => priceOf(it) * Number(it.quantity || 0);
@@ -139,6 +157,17 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
   const paid = Number(form.amount_paid || 0);
   const remaining = Math.max(payable - paid, 0);
 
+  // How much of the money stays unpaid on THIS bill (old bills are paid first)
+  const toOld = Math.min(paid, usedPrevious);
+  const unpaidOnThisBill = Math.max(total - (paid - toOld), 0);
+
+  // Below-cost warning
+  const filledItems = items.filter((it) => it.product_id);
+  const totalCost = filledItems.reduce((s, it) => s + costOf(it) * Number(it.quantity || 0), 0);
+  const sellingBelowCost =
+    filledItems.length > 0 &&
+    (total < totalCost || filledItems.some((it) => priceOf(it) < costOf(it)));
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (saving) return;
@@ -154,6 +183,12 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
     if (isWalkin && paid + 0.005 < payable) {
       return setError('Walk-in customer must pay in full');
     }
+    for (const it of filled) {
+      const n = serialList(it).length;
+      if (n > 0 && n !== Number(it.quantity)) {
+        return setError(`Serial numbers (${n}) must match the quantity (${it.quantity})`);
+      }
+    }
 
     const payload = {
       customer_id: Number(form.customer_id),
@@ -163,10 +198,13 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
       discount_type: discountType,
       discount_value: dv,
       payment_method: method,
+      due_date: !isWalkin && unpaidOnThisBill > 0 && dueDate ? dueDate : undefined,
       note: form.note,
       items: filled.map((it) => ({
         product_id: Number(it.product_id),
         quantity: Number(it.quantity),
+        warranty_months: Number(it.warranty || 0),
+        ...(serialList(it).length > 0 && { serials: serialList(it) }),
         ...(it.unit_price !== '' && { unit_price: Number(it.unit_price) }),
       })),
     };
@@ -182,13 +220,11 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
     }
   };
 
-  // After a quick customer is created: reload the list and select it
   const handleCustomerCreated = async (created, name) => {
     try {
       const list = await api.get('/customers');
       setCustomers(list.data);
-      const id =
-        created?.id || [...list.data].reverse().find((c) => c.name === name)?.id;
+      const id = created?.id || [...list.data].reverse().find((c) => c.name === name)?.id;
       if (id) setForm((f) => ({ ...f, customer_id: id }));
     } catch {
       /* the list will refresh next time */
@@ -273,44 +309,84 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
 
           <h3>Items</h3>
           {items.map((it, index) => (
-            <div className="item-row" key={index}>
-              <ProductPicker
-                products={products}
-                stockMap={stockMap}
-                value={it.product_id}
-                pickedIds={pickedIds}
-                onChange={(id) => updateItem(index, 'product_id', id)}
-              />
+            <div className="item-block" key={index}>
+              <div className="item-row">
+                <ProductPicker
+                  products={products}
+                  stockMap={stockMap}
+                  value={it.product_id}
+                  pickedIds={pickedIds}
+                  onChange={(id) => updateItem(index, 'product_id', id)}
+                />
 
-              <input
-                type="number"
-                min="1"
-                step="1"
-                value={it.quantity}
-                onChange={(e) => updateItem(index, 'quantity', e.target.value)}
-                title="Quantity"
-              />
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={it.quantity}
+                  onChange={(e) => updateItem(index, 'quantity', e.target.value)}
+                  title="Quantity"
+                />
 
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder={it.product_id ? String(priceOf(it)) : 'Price'}
-                value={it.unit_price}
-                onChange={(e) => updateItem(index, 'unit_price', e.target.value)}
-                title="Unit price (leave empty for default)"
-              />
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder={it.product_id ? String(priceOf(it)) : 'Price'}
+                  value={it.unit_price}
+                  onChange={(e) => updateItem(index, 'unit_price', e.target.value)}
+                  title="Unit price (leave empty for default)"
+                />
 
-              <span className="line-total">{it.product_id ? money(lineTotal(it)) : '-'}</span>
+                <span className="line-total">{it.product_id ? money(lineTotal(it)) : '-'}</span>
 
-              <button
-                type="button"
-                className="danger"
-                onClick={() => removeRow(index)}
-                disabled={items.length === 1}
-              >
-                X
-              </button>
+                <button
+                  type="button"
+                  className="danger"
+                  onClick={() => removeRow(index)}
+                  disabled={items.length === 1}
+                >
+                  X
+                </button>
+              </div>
+
+              {it.product_id && (
+                <>
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => updateItem(index, 'open', !it.open)}
+                  >
+                    {it.open ? '- Hide' : '+'} Serial / IMEI aur warranty
+                    {serialList(it).length > 0 ? ` (${serialList(it).length} serials)` : ''}
+                    {Number(it.warranty) > 0 ? ` | ${it.warranty} month warranty` : ''}
+                  </button>
+
+                  {it.open && (
+                    <div className="item-extra">
+                      <label>
+                        Serial / IMEI (ek line me ek, quantity ke barabar)
+                        <textarea
+                          rows="3"
+                          value={it.serials}
+                          onChange={(e) => updateItem(index, 'serials', e.target.value)}
+                        />
+                      </label>
+                      <label>
+                        Warranty (months)
+                        <input
+                          type="number"
+                          min="0"
+                          max="120"
+                          step="1"
+                          value={it.warranty}
+                          onChange={(e) => updateItem(index, 'warranty', e.target.value)}
+                        />
+                      </label>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           ))}
 
@@ -426,6 +502,33 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
               <span>{money(remaining)}</span>
             </div>
           </div>
+
+          {!isWalkin && unpaidOnThisBill > 0 && (
+            <div className="due-row">
+              <label>
+                Payment ki tareekh (due date, optional)
+                <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+              </label>
+              <button type="button" className="secondary" onClick={() => setDueDate(inDays(7))}>
+                +7 din
+              </button>
+              <button type="button" className="secondary" onClick={() => setDueDate(inDays(15))}>
+                +15 din
+              </button>
+              <button type="button" className="secondary" onClick={() => setDueDate(inDays(30))}>
+                +30 din
+              </button>
+              <button type="button" className="secondary" onClick={() => setDueDate('')}>
+                Clear
+              </button>
+            </div>
+          )}
+
+          {sellingBelowCost && (
+            <p className="warn-text">
+              Dhyan dein: is bill par nuqsan ho raha hai (qeemat ya discount cost se kam hai).
+            </p>
+          )}
 
           <label>
             Note

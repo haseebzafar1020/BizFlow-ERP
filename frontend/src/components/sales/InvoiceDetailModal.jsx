@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../api/client';
-import { money } from './InvoicesTab';
+import { money, statusOf } from './InvoicesTab';
 import ReturnModal from './ReturnModal';
 import { SHOP } from '../../config/shop';
 import { PRINT_MODES, getPrintMode, setPrintMode, printBill } from '../../utils/printSettings';
+
+const ymd = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onChanged }) {
   const [invoice, setInvoice] = useState(null);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState('cash');
+  const [dueInput, setDueInput] = useState('');
   const [error, setError] = useState('');
   const [showReturn, setShowReturn] = useState(false);
   const [printMode, setMode] = useState(getPrintMode());
@@ -19,6 +23,7 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
     try {
       const res = await api.get(`/invoices/${id}`);
       setInvoice(res.data);
+      setDueInput(res.data.due_date || '');
     } catch {
       setError('Could not load the invoice');
     }
@@ -59,14 +64,30 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
   };
 
   const handleCancel = async () => {
-    if (!window.confirm('Cancel this invoice? Stock will be returned.')) return;
+    const paidNow = Number(invoice?.amount_paid || 0);
+    const msg =
+      paidNow > 0
+        ? `Cancel this invoice? Stock will be returned and ${money(paidNow)} will be refunded (${method}).`
+        : 'Cancel this invoice? Stock will be returned.';
+    if (!window.confirm(msg)) return;
     setError('');
     try {
-      await api.post(`/invoices/${id}/cancel`);
+      await api.post(`/invoices/${id}/cancel`, { refund_method: method });
       await load();
       onChanged();
     } catch (err) {
       setError(err.response?.data?.error || 'Could not cancel the invoice');
+    }
+  };
+
+  const saveDue = async (value) => {
+    setError('');
+    try {
+      await api.put(`/invoices/${id}/due-date`, { due_date: value || null });
+      await load();
+      onChanged();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Could not save the due date');
     }
   };
 
@@ -93,6 +114,18 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
   const remainingOld = prev - appliedOld;
   const remainingAll = payable - receivedAtSale;
   const cancelled = invoice.status === 'cancelled';
+  const shownStatus = statusOf(invoice);
+
+  const todayStr = ymd(new Date());
+  const overdue =
+    invoice.due_date && ['unpaid', 'partial'].includes(invoice.status) && invoice.due_date < todayStr;
+
+  // Warranty end date of a line
+  const warrantyEnd = (months) => {
+    const d = new Date(invoice.created_at);
+    d.setMonth(d.getMonth() + months);
+    return d;
+  };
 
   return createPortal(
     <>
@@ -106,8 +139,7 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
           </div>
 
           <h2>
-            {invoice.invoice_no}{' '}
-            <span className={`badge ${invoice.status}`}>{invoice.status}</span>
+            {invoice.invoice_no} <span className={`badge ${shownStatus}`}>{shownStatus}</span>
           </h2>
 
           <p className="muted">
@@ -115,6 +147,12 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
             <strong>{invoice.customer_name}</strong> | Store:{' '}
             <strong>{invoice.warehouse_name}</strong>
           </p>
+          {invoice.due_date && (
+            <p className={overdue ? 'overdue-text' : 'muted'}>
+              Payment ki tareekh: <strong>{invoice.due_date}</strong>
+              {overdue && ' (late ho chuki)'}
+            </p>
+          )}
           {invoice.note && <p>Note: {invoice.note}</p>}
 
           <table>
@@ -128,17 +166,32 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
               </tr>
             </thead>
             <tbody>
-              {invoice.items.map((it) => (
-                <tr key={it.id}>
-                  <td>
-                    {it.product_name} ({it.sku})
-                  </td>
-                  <td>{it.quantity}</td>
-                  <td>{money(it.unit_price)}</td>
-                  <td>{money(it.line_total)}</td>
-                  <td>{it.returned_qty > 0 ? it.returned_qty : '-'}</td>
-                </tr>
-              ))}
+              {invoice.items.map((it) => {
+                const end = it.warranty_months > 0 ? warrantyEnd(it.warranty_months) : null;
+                const inWarranty = end && end >= new Date();
+                return (
+                  <tr key={it.id}>
+                    <td>
+                      {it.product_name} ({it.sku})
+                      {it.serials?.length > 0 && (
+                        <div className="item-note">S/N: {it.serials.join(', ')}</div>
+                      )}
+                      {end && (
+                        <div className="item-note">
+                          Warranty: {it.warranty_months} month, {end.toLocaleDateString()} tak{' '}
+                          <span className={inWarranty ? 'badge paid' : 'badge unpaid'}>
+                            {inWarranty ? 'chal rahi hai' : 'khatam'}
+                          </span>
+                        </div>
+                      )}
+                    </td>
+                    <td>{it.quantity}</td>
+                    <td>{money(it.unit_price)}</td>
+                    <td>{money(it.line_total)}</td>
+                    <td>{it.returned_qty > 0 ? it.returned_qty : '-'}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
 
@@ -277,6 +330,35 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
             </form>
           )}
 
+          {canPay && (
+            <div className="due-row no-print">
+              <label>
+                Payment ki tareekh (due date)
+                <input type="date" value={dueInput} onChange={(e) => setDueInput(e.target.value)} />
+              </label>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => saveDue(dueInput)}
+                disabled={dueInput === (invoice.due_date || '')}
+              >
+                Save date
+              </button>
+              {invoice.due_date && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    setDueInput('');
+                    saveDue('');
+                  }}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          )}
+
           {error && <p className="error-text no-print">{error}</p>}
 
           <div className="modal-actions no-print">
@@ -341,6 +423,12 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
         {invoice.items.map((it) => (
           <div key={it.id} className="r-item">
             <div>{it.product_name}</div>
+            {it.serials?.length > 0 && <div>S/N: {it.serials.join(', ')}</div>}
+            {it.warranty_months > 0 && (
+              <div>
+                Warranty: {it.warranty_months} month ({warrantyEnd(it.warranty_months).toLocaleDateString()})
+              </div>
+            )}
             <div className="r-row">
               <span>
                 {it.quantity} x {money(it.unit_price)}
@@ -394,6 +482,7 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
           <span>Balance</span>
           <span>{cancelled ? '-' : money(remainingAll)}</span>
         </div>
+        {invoice.due_date && !cancelled && <div>Payment date: {invoice.due_date}</div>}
 
         <div className="r-line" />
         <div className="r-center">Thank you!</div>

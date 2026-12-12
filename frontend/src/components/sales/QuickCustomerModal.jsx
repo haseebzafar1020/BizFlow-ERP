@@ -3,8 +3,7 @@ import { createPortal } from 'react-dom';
 import api from '../../api/client';
 
 export default function QuickCustomerModal({ onClose, onCreated }) {
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
+  const [form, setForm] = useState({ name: '', phone: '', email: '', address: '' });
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -16,19 +15,25 @@ export default function QuickCustomerModal({ onClose, onCreated }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  const handleChange = (e) => {
+    setForm({ ...form, [e.target.name]: e.target.value });
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!name.trim()) return setError('Name is required');
+    if (!form.name.trim()) return setError('Name is required');
 
     setSaving(true);
     setError('');
     try {
       const res = await api.post('/customers', {
-        name: name.trim(),
-        phone: phone.trim() || undefined,
+        name: form.name.trim(),
+        phone: form.phone.trim() || undefined,
+        email: form.email.trim() || undefined,
+        address: form.address.trim() || undefined,
       });
-      onCreated(res.data?.customer || res.data, name.trim());
+      onCreated(res.data?.customer || res.data, form.name.trim());
     } catch (err) {
       setError(err.response?.data?.error || 'Could not create the customer');
     } finally {
@@ -43,11 +48,19 @@ export default function QuickCustomerModal({ onClose, onCreated }) {
         <form onSubmit={handleSubmit}>
           <label>
             Name
-            <input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+            <input name="name" value={form.name} onChange={handleChange} autoFocus />
           </label>
           <label>
             Phone (optional)
-            <input value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <input name="phone" value={form.phone} onChange={handleChange} />
+          </label>
+          <label>
+            Email (optional)
+            <input type="email" name="email" value={form.email} onChange={handleChange} />
+          </label>
+          <label>
+            Address (optional)
+            <input name="address" value={form.address} onChange={handleChange} />
           </label>
 
           {error && <p className="error-text">{error}</p>}
