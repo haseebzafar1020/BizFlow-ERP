@@ -198,7 +198,8 @@ export async function receiveCustomerPayment(req, res) {
 // POST /api/invoices
 // ---------------------------------------------------------
 export async function createInvoice(req, res) {
-  const { customer_id, warehouse_id, items, note } = req.body;
+  const { warehouse_id, items, note } = req.body;
+  let customer_id = req.body.customer_id; // empty means walk-in customer
   const applyPrevious = req.body.apply_to_previous !== false;
   const received = round2(Number(req.body.amount_received ?? req.body.amount_paid ?? 0));
   const method = pickMethod(req.body.payment_method);
@@ -206,10 +207,8 @@ export async function createInvoice(req, res) {
   const discountType = req.body.discount_type === 'percent' ? 'percent' : 'amount';
   const discountValue = round2(Number(req.body.discount_value || 0));
 
-  if (!customer_id || !warehouse_id || !Array.isArray(items) || items.length === 0) {
-    return res
-      .status(400)
-      .json({ error: 'customer_id, warehouse_id and at least one item are required' });
+  if (!warehouse_id || !Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'warehouse_id and at least one item are required' });
   }
   if (Number.isNaN(received) || received < 0) {
     return res.status(400).json({ error: 'amount_received must be 0 or more' });
@@ -239,11 +238,22 @@ export async function createInvoice(req, res) {
   try {
     await client.query('BEGIN');
 
+    // No customer sent: use the walk-in customer
+    if (!customer_id) {
+      const w = await client.query(
+        'SELECT id FROM customers WHERE is_walkin = true AND is_active = true LIMIT 1'
+      );
+      if (w.rowCount === 0) throw new HttpError(400, 'customer_id is required');
+      customer_id = w.rows[0].id;
+    }
+
     const cust = await client.query(
-      'SELECT id FROM customers WHERE id = $1 AND is_active = true',
+      'SELECT id, is_walkin FROM customers WHERE id = $1 AND is_active = true',
       [customer_id]
     );
     if (cust.rowCount === 0) throw new HttpError(404, 'Customer not found');
+    const isWalkin = cust.rows[0].is_walkin === true;
+    const useOld = applyPrevious && !isWalkin;
 
     const wh = await client.query(
       'SELECT id FROM warehouses WHERE id = $1 AND is_active = true',
@@ -304,22 +314,29 @@ export async function createInvoice(req, res) {
     }
     total = round2(subtotal - discount);
 
-    const oldRes = await client.query(
-      `SELECT id, invoice_no, total, amount_paid
-       FROM invoices
-       WHERE customer_id = $1 AND status IN ('unpaid', 'partial')
-       ORDER BY id
-       FOR UPDATE`,
-      [customer_id]
-    );
+    // Old open bills (never for the walk-in customer)
+    const oldRows = isWalkin
+      ? []
+      : (
+          await client.query(
+            `SELECT id, invoice_no, total, amount_paid
+             FROM invoices
+             WHERE customer_id = $1 AND status IN ('unpaid', 'partial')
+             ORDER BY id
+             FOR UPDATE`,
+            [customer_id]
+          )
+        ).rows;
+
     const previousBalance = round2(
-      oldRes.rows.reduce((s, r) => s + Number(r.total) - Number(r.amount_paid), 0)
+      oldRows.reduce((s, r) => s + Number(r.total) - Number(r.amount_paid), 0)
     );
 
+    // FIFO split: old bills first, the rest goes to the new bill
     let remaining = received;
     const allocations = [];
-    if (applyPrevious) {
-      for (const old of oldRes.rows) {
+    if (useOld) {
+      for (const old of oldRows) {
         if (remaining <= 0) break;
         const bal = round2(Number(old.total) - Number(old.amount_paid));
         const pay = round2(Math.min(bal, remaining));
@@ -333,8 +350,11 @@ export async function createInvoice(req, res) {
     const paid = remaining;
 
     if (paid > total) {
-      const maxPayable = applyPrevious ? round2(total + previousBalance) : total;
+      const maxPayable = useOld ? round2(total + previousBalance) : total;
       throw new HttpError(400, `Received amount is more than total payable (${maxPayable})`);
+    }
+    if (isWalkin && paid < total) {
+      throw new HttpError(400, 'Walk-in customer must pay in full');
     }
 
     const inv = await client.query(
