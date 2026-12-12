@@ -1,30 +1,48 @@
 import { useState } from 'react';
 import InvoicesTab from '../components/sales/InvoicesTab';
 import LedgerTab from '../components/sales/LedgerTab';
+import DailyTab from '../components/sales/DailyTab';
+import ReceivablesTab from '../components/sales/ReceivablesTab';
+
+const TABS = [
+  { id: 'invoices', label: 'Invoices' },
+  { id: 'ledger', label: 'Customer Ledger' },
+  { id: 'receivables', label: 'Receivables' },
+  { id: 'daily', label: 'Daily closing' },
+];
 
 export default function Sales() {
   const [tab, setTab] = useState('invoices');
+  const [ledgerCustomer, setLedgerCustomer] = useState(null);
 
   return (
     <div>
       <h1 className="no-print">Sales</h1>
       <div className="tabs no-print">
-        <button
-          className={tab === 'invoices' ? 'tab active' : 'tab'}
-          onClick={() => setTab('invoices')}
-        >
-          Invoices
-        </button>
-        <button
-          className={tab === 'ledger' ? 'tab active' : 'tab'}
-          onClick={() => setTab('ledger')}
-        >
-          Customer Ledger
-        </button>
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            className={tab === t.id ? 'tab active' : 'tab'}
+            onClick={() => setTab(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
 
       {tab === 'invoices' && <InvoicesTab />}
-      {tab === 'ledger' && <LedgerTab />}
+      {tab === 'ledger' && (
+        <LedgerTab key={ledgerCustomer || 'none'} initialCustomerId={ledgerCustomer} />
+      )}
+      {tab === 'receivables' && (
+        <ReceivablesTab
+          onOpenLedger={(id) => {
+            setLedgerCustomer(id);
+            setTab('ledger');
+          }}
+        />
+      )}
+      {tab === 'daily' && <DailyTab />}
     </div>
   );
 }
