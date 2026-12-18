@@ -36,13 +36,24 @@ export default function Layout() {
            >
            Customers
          </NavLink>
-            <span className="nav-item disabled">Suppliers (soon)</span>
+           
 
      <NavLink to="/sales"
             className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}> Sales
       </NavLink>
-      
-            <span className="nav-item disabled">Purchases (soon)</span>
+       <NavLink
+  to="/suppliers"
+  className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
+>
+  Suppliers
+</NavLink>
+
+<NavLink
+  to="/purchases"
+  className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
+>
+  Purchases
+</NavLink>
           </nav>
         </aside>
 

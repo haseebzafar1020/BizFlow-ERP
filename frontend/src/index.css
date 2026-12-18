@@ -1086,3 +1086,5 @@ td.num {
     grid-template-columns: 1fr;
   }
 }
+
+.badge.opening { background: #e1ecf7; color: #1f4e79; }

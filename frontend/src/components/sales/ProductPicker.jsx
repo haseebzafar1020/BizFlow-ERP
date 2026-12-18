@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-export default function ProductPicker({ products, stockMap, value, pickedIds, onChange }) {
+export default function ProductPicker({ products, stockMap, value, pickedIds, onChange, allowOutOfStock = false }){
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -21,9 +21,8 @@ export default function ProductPicker({ products, stockMap, value, pickedIds, on
   }, [products, query]);
 
   const stockOf = (p) => stockMap[p.id] ?? 0;
-  const isDisabled = (p) =>
-    (pickedIds.includes(p.id) && p.id !== Number(value)) || stockOf(p) <= 0;
-
+ const isDisabled = (p) =>
+  (pickedIds.includes(p.id) && p.id !== Number(value)) || (!allowOutOfStock && stockOf(p) <= 0);
   // Close when clicking outside
   useEffect(() => {
     const handler = (e) => {
@@ -112,13 +111,13 @@ export default function ProductPicker({ products, stockMap, value, pickedIds, on
               <span>
                 {p.name} <small>({p.sku})</small>
               </span>
-              <small className={stockOf(p) <= 0 ? 'out' : ''}>
-                {stockOf(p) <= 0
-                  ? 'Out of stock'
-                  : pickedIds.includes(p.id) && p.id !== Number(value)
-                  ? 'Already added'
-                  : `Stock: ${stockOf(p)}`}
-              </small>
+            <small className={!allowOutOfStock && stockOf(p) <= 0 ? 'out' : ''}>
+  {pickedIds.includes(p.id) && p.id !== Number(value)
+    ? 'Already added'
+    : !allowOutOfStock && stockOf(p) <= 0
+    ? 'Out of stock'
+    : `Stock: ${stockOf(p)}`}
+</small>
             </li>
           ))}
         </ul>
