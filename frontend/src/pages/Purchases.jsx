@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import PurchasesTab from '../components/purchases/PurchasesTab';
 import SupplierLedgerTab from '../components/purchases/SupplierLedgerTab';
 import PayablesTab from '../components/purchases/PayablesTab';
@@ -10,8 +11,10 @@ const TABS = [
 ];
 
 export default function Purchases() {
-  const [tab, setTab] = useState('purchases');
-  const [ledgerSupplier, setLedgerSupplier] = useState(null);
+  const [params] = useSearchParams();
+  const ledgerParam = params.get('ledger');
+  const [tab, setTab] = useState(ledgerParam ? 'ledger' : 'purchases');
+  const [ledgerSupplier, setLedgerSupplier] = useState(ledgerParam ? Number(ledgerParam) : null);
 
   return (
     <div>
