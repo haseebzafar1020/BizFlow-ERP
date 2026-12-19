@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import InvoicesTab from '../components/sales/InvoicesTab';
 import LedgerTab from '../components/sales/LedgerTab';
 import DailyTab from '../components/sales/DailyTab';
@@ -12,8 +13,10 @@ const TABS = [
 ];
 
 export default function Sales() {
-  const [tab, setTab] = useState('invoices');
-  const [ledgerCustomer, setLedgerCustomer] = useState(null);
+  const [params] = useSearchParams();
+  const ledgerParam = params.get('ledger');
+  const [tab, setTab] = useState(ledgerParam ? 'ledger' : 'invoices');
+  const [ledgerCustomer, setLedgerCustomer] = useState(ledgerParam ? Number(ledgerParam) : null);
 
   return (
     <div>

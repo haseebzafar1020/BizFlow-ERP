@@ -23,6 +23,14 @@ export default function Layout() {
         {/* Sidebar menu */}
         <aside className={open ? 'sidebar' : 'sidebar closed'}>
           <nav>
+
+           <NavLink
+  to="/transactions"
+  className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
+>
+  Transactions
+</NavLink>
+
             <NavLink
               to="/inventory"
               className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
@@ -36,13 +44,24 @@ export default function Layout() {
            >
            Customers
          </NavLink>
-            <span className="nav-item disabled">Suppliers (soon)</span>
+           
 
      <NavLink to="/sales"
             className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}> Sales
       </NavLink>
-      
-            <span className="nav-item disabled">Purchases (soon)</span>
+       <NavLink
+  to="/suppliers"
+  className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
+>
+  Suppliers
+</NavLink>
+
+<NavLink
+  to="/purchases"
+  className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
+>
+  Purchases
+</NavLink>
           </nav>
         </aside>
 
