@@ -11,6 +11,8 @@ import invoiceRoutes from './routes/invoices.routes.js';
 import reportRoutes from './routes/reports.routes.js';
 import supplierRoutes from './routes/suppliers.routes.js';
 import purchaseRoutes from './routes/purchases.routes.js';
+import expenseRoutes from './routes/expenses.routes.js';
+import dashboardRoutes from './routes/dashboard.routes.js';
 
 const app = express();
 
@@ -28,6 +30,8 @@ app.use('/api/invoices', invoiceRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/suppliers', supplierRoutes);
 app.use('/api/purchases', purchaseRoutes);
+app.use('/api/expenses', expenseRoutes);
+app.use('/api/dashboard', dashboardRoutes);
 // backend health check routes
 app.get('/health', (req, res) => {
   res.json({ status: 'ok' });

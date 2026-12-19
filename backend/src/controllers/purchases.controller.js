@@ -491,7 +491,7 @@ export async function cancelPurchase(req, res) {
     }
 
     const items = await client.query(
-      `SELECT it.product_id, it.quantity, p.name
+      `SELECT it.product_id, it.quantity, it.returned_qty, p.name
        FROM purchase_items it
        JOIN products p ON p.id = it.product_id
        WHERE it.purchase_id = $1
@@ -500,28 +500,30 @@ export async function cancelPurchase(req, res) {
     );
 
     for (const it of items.rows) {
+      const remaining = Number(it.quantity) - Number(it.returned_qty || 0);
+      if (remaining <= 0) continue;
       const s = await client.query(
         'SELECT quantity FROM stock WHERE product_id = $1 AND warehouse_id = $2 FOR UPDATE',
         [it.product_id, pur.warehouse_id]
       );
       const have = s.rowCount ? s.rows[0].quantity : 0;
-      if (have < it.quantity) {
+      if (have < remaining) {
         throw new HttpError(
           409,
-          `Cannot cancel: "${it.name}" has only ${have} in stock, but this purchase added ${it.quantity} (some was already sold or moved)`
+          `Cannot cancel: "${it.name}" has only ${have} in stock, but ${remaining} remains from this purchase (some was sold, moved, or returned)`
         );
       }
 
       await client.query(
         `UPDATE stock SET quantity = quantity - $1, updated_at = NOW()
          WHERE product_id = $2 AND warehouse_id = $3`,
-        [it.quantity, it.product_id, pur.warehouse_id]
+        [remaining, it.product_id, pur.warehouse_id]
       );
 
       await client.query(
         `INSERT INTO stock_movements (product_id, warehouse_id, quantity_change, type, reason)
          VALUES ($1, $2, $3, 'purchase_cancel', $4)`,
-        [it.product_id, pur.warehouse_id, -it.quantity, `Cancelled ${pur.purchase_no}`]
+        [it.product_id, pur.warehouse_id, -remaining, `Cancelled ${pur.purchase_no}`]
       );
 
       // Cost goes back to the latest remaining purchase of this product

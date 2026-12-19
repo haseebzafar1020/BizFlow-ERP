@@ -11,6 +11,10 @@ import {
   paySupplier,
   getPayables,
 } from '../controllers/purchases.controller.js';
+import {
+  createPurchaseReturn,
+  getPurchaseReturns,
+} from '../controllers/purchaseReturns.controller.js';
 
 const router = Router();
 
@@ -26,5 +30,7 @@ router.get('/:id', getPurchase);
 router.post('/:id/payments', addPurchasePayment);
 router.put('/:id/due-date', setPurchaseDueDate);
 router.post('/:id/cancel', cancelPurchase);
+router.post('/:id/returns', createPurchaseReturn);
+router.get('/:id/returns', getPurchaseReturns);
 
 export default router;

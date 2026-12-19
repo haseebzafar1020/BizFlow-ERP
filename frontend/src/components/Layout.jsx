@@ -23,6 +23,19 @@ export default function Layout() {
         {/* Sidebar menu */}
         <aside className={open ? 'sidebar' : 'sidebar closed'}>
           <nav>
+            <NavLink
+  to="/dashboard"
+  className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
+>
+  Dashboard
+</NavLink>
+
+<NavLink
+  to="/expenses"
+  className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
+>
+  Expenses
+</NavLink>
 
            <NavLink
   to="/transactions"

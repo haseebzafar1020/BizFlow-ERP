@@ -13,7 +13,11 @@ export const computeStatus = (total, paid) =>
 export const METHODS = ['cash', 'bank', 'jazzcash', 'easypaisa'];
 export const pickMethod = (m) => (METHODS.includes(m) ? m : 'cash');
 
-export const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+export const isDate = (s) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s || '')) return false;
+  const date = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === s;
+};
 
 export function handleError(res, err) {
   if (err instanceof HttpError) {

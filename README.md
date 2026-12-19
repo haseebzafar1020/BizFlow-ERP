@@ -19,7 +19,7 @@ Each folder has its own README with details.
 
 ## Quick start
 
-1. **Database:** create `erp_db` and run every file in `database/migrations/` in order (001 to 014). See `database/README.md`.
+1. **Database:** create `erp_db` and run every file in `database/migrations/` in numeric order (001 to 018). See `database/README.md`.
 2. **Backend:**
    ```bash
    cd backend
