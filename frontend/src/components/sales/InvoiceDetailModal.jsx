@@ -9,6 +9,16 @@ import { PRINT_MODES, getPrintMode, setPrintMode, printBill } from '../../utils/
 const ymd = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
+const serialText = (it) =>
+  it.serials
+    .map((serial) => {
+      const returned = it.serial_rows?.find(
+        (row) => row.serial_no.toLowerCase() === serial.toLowerCase()
+      )?.returned;
+      return `${serial}${returned ? ' (returned)' : ''}`;
+    })
+    .join(', ');
+
 export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onChanged }) {
   const [invoice, setInvoice] = useState(null);
   const [amount, setAmount] = useState('');
@@ -175,7 +185,7 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
                     <td>
                       {it.product_name} ({it.sku})
                       {it.serials?.length > 0 && (
-                        <div className="item-note">S/N: {it.serials.join(', ')}</div>
+                        <div className="item-note">S/N: {serialText(it)}</div>
                       )}
                       {end && (
                         <div className="item-note">
@@ -431,7 +441,7 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
         {invoice.items.map((it) => (
           <div key={it.id} className="r-item">
             <div>{it.product_name}</div>
-            {it.serials?.length > 0 && <div>S/N: {it.serials.join(', ')}</div>}
+            {it.serials?.length > 0 && <div>S/N: {serialText(it)}</div>}
             {it.warranty_months > 0 && (
               <div>
                 Warranty: {it.warranty_months} month ({warrantyEnd(it.warranty_months).toLocaleDateString()})

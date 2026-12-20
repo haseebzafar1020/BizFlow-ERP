@@ -5,6 +5,7 @@ import { money } from './InvoicesTab';
 
 export default function ReturnModal({ invoice, onClose, onDone }) {
   const [qtys, setQtys] = useState({});
+  const [serialsByItem, setSerialsByItem] = useState({});
   const [method, setMethod] = useState('cash');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -14,7 +15,10 @@ export default function ReturnModal({ invoice, onClose, onDone }) {
   const ratio = subtotal > 0 ? (subtotal - Number(invoice.discount)) / subtotal : 1;
 
   const left = (it) => it.quantity - (it.returned_qty || 0);
-  const lineValue = (it) => Number(it.unit_price) * Number(qtys[it.id] || 0) * ratio;
+  const hasSerials = (it) => it.serial_rows?.length > 0;
+  const returnQty = (it) =>
+    hasSerials(it) ? (serialsByItem[it.id] || []).length : Number(qtys[it.id] || 0);
+  const lineValue = (it) => Number(it.unit_price) * returnQty(it) * ratio;
 
   const value = Math.min(
     invoice.items.reduce((s, it) => s + lineValue(it), 0),
@@ -28,12 +32,26 @@ export default function ReturnModal({ invoice, onClose, onDone }) {
     setQtys({ ...qtys, [it.id]: n || '' });
   };
 
+  const setSerialSelected = (it, serialNo, checked) => {
+    setSerialsByItem((current) => {
+      const selected = current[it.id] || [];
+      const next = checked
+        ? [...selected, serialNo]
+        : selected.filter((serial) => serial !== serialNo);
+      return { ...current, [it.id]: next };
+    });
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     const items = invoice.items
-      .filter((it) => Number(qtys[it.id]) > 0)
-      .map((it) => ({ invoice_item_id: it.id, quantity: Number(qtys[it.id]) }));
+      .filter((it) => returnQty(it) > 0)
+      .map((it) => ({
+        invoice_item_id: it.id,
+        quantity: returnQty(it),
+        ...(hasSerials(it) ? { serials: serialsByItem[it.id] || [] } : {}),
+      }));
     if (items.length === 0) return setError('Enter a return quantity for at least one item');
 
     setSaving(true);
@@ -74,15 +92,43 @@ export default function ReturnModal({ invoice, onClose, onDone }) {
                   <td className="num">{it.quantity}</td>
                   <td className="num">{left(it)}</td>
                   <td className="num">
-                    <input
-                      type="number"
-                      min="0"
-                      max={left(it)}
-                      disabled={left(it) === 0}
-                      value={qtys[it.id] || ''}
-                      onChange={(e) => setQty(it, e.target.value)}
-                      style={{ width: 80 }}
-                    />
+                    {hasSerials(it) ? (
+                      <div>
+                        {it.serial_rows
+                          .filter((serial) => !serial.returned)
+                          .map((serial) => {
+                            const selected = (serialsByItem[it.id] || []).includes(
+                              serial.serial_no
+                            );
+                            return (
+                              <label key={serial.id} style={{ display: 'block' }}>
+                                <input
+                                  type="checkbox"
+                                  checked={selected}
+                                  disabled={
+                                    !selected && returnQty(it) >= left(it)
+                                  }
+                                  onChange={(e) =>
+                                    setSerialSelected(it, serial.serial_no, e.target.checked)
+                                  }
+                                />
+                                {serial.serial_no}
+                              </label>
+                            );
+                          })}
+                        <small>{returnQty(it)} selected</small>
+                      </div>
+                    ) : (
+                      <input
+                        type="number"
+                        min="0"
+                        max={left(it)}
+                        disabled={left(it) === 0}
+                        value={qtys[it.id] || ''}
+                        onChange={(e) => setQty(it, e.target.value)}
+                        style={{ width: 80 }}
+                      />
+                    )}
                   </td>
                   <td className="num">{money(lineValue(it))}</td>
                 </tr>

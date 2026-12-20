@@ -355,8 +355,7 @@ export async function createInvoice(req, res) {
            JOIN invoices i ON i.id = it2.invoice_id
            WHERE LOWER(s.serial_no) = ANY($1::text[])
              AND i.status <> 'cancelled'
-             AND COALESCE((SELECT SUM(ri.quantity) FROM sales_return_items ri
-                           WHERE ri.invoice_item_id = it2.id), 0) < it2.quantity
+             AND s.returned_at IS NULL
            LIMIT 1`,
           [it._serials.map((x) => x.toLowerCase())]
         );
@@ -629,7 +628,16 @@ export async function getInvoice(req, res) {
                         WHERE ri.invoice_item_id = it.id), 0)::int AS returned_qty,
               COALESCE((SELECT ARRAY_AGG(s.serial_no ORDER BY s.id)
                         FROM invoice_item_serials s
-                        WHERE s.invoice_item_id = it.id), ARRAY[]::text[]) AS serials
+                        WHERE s.invoice_item_id = it.id), ARRAY[]::text[]) AS serials,
+              COALESCE((SELECT JSON_AGG(
+                          JSON_BUILD_OBJECT(
+                            'id', s.id,
+                            'serial_no', s.serial_no,
+                            'returned', s.returned_at IS NOT NULL
+                          ) ORDER BY s.id
+                        )
+                        FROM invoice_item_serials s
+                        WHERE s.invoice_item_id = it.id), '[]'::json) AS serial_rows
        FROM invoice_items it
        JOIN products p ON p.id = it.product_id
        WHERE it.invoice_id = $1
@@ -794,7 +802,7 @@ export async function cancelInvoice(req, res) {
 
 // ---------------------------------------------------------
 // POST /api/invoices/:id/returns
-// body: items [{ invoice_item_id, quantity }], refund_method, note
+// body: items [{ invoice_item_id, quantity, serials? }], refund_method, note
 // ---------------------------------------------------------
 export async function createReturn(req, res) {
   const id = Number(req.params.id);
@@ -845,6 +853,7 @@ export async function createReturn(req, res) {
 
     const lines = [];
     let value = 0;
+    const seenSerials = new Set();
     for (const it of items) {
       const row = byId.get(Number(it.invoice_item_id));
       if (!row) throw new HttpError(404, `Item ${it.invoice_item_id} is not on this bill`);
@@ -853,9 +862,54 @@ export async function createReturn(req, res) {
       if (qty > left) {
         throw new HttpError(409, `"${row.name}": only ${left} can still be returned`);
       }
+
+      const serialRows = await client.query(
+        `SELECT id, serial_no, returned_at
+         FROM invoice_item_serials
+         WHERE invoice_item_id = $1
+         ORDER BY id
+         FOR UPDATE`,
+        [row.id]
+      );
+      let selectedSerials = [];
+      if (serialRows.rowCount > 0) {
+        if (!Array.isArray(it.serials) || it.serials.length !== qty) {
+          throw new HttpError(
+            400,
+            `Select which serial numbers are being returned for "${row.name}"`
+          );
+        }
+
+        const serialsByKey = new Map(
+          serialRows.rows.map((serial) => [serial.serial_no.trim().toLowerCase(), serial])
+        );
+        selectedSerials = it.serials.map((serialNo) => {
+          if (typeof serialNo !== 'string' || !serialNo.trim()) {
+            throw new HttpError(
+              400,
+              `Select which serial numbers are being returned for "${row.name}"`
+            );
+          }
+          const key = serialNo.trim().toLowerCase();
+          if (seenSerials.has(key)) {
+            throw new HttpError(400, `Serial "${serialNo}" is selected more than once`);
+          }
+          seenSerials.add(key);
+
+          const serial = serialsByKey.get(key);
+          if (!serial || serial.returned_at !== null) {
+            throw new HttpError(
+              400,
+              `Select which serial numbers are being returned for "${row.name}"`
+            );
+          }
+          return serial;
+        });
+      }
+
       const lineTotal = round2(Number(row.unit_price) * qty * ratio);
       value = round2(value + lineTotal);
-      lines.push({ row, qty, lineTotal });
+      lines.push({ row, qty, lineTotal, serials: selectedSerials });
     }
 
     value = Math.min(value, Number(invoice.total));
@@ -873,6 +927,14 @@ export async function createReturn(req, res) {
 
     lines.sort((a, b) => a.row.product_id - b.row.product_id);
     for (const l of lines) {
+      if (l.serials.length > 0) {
+        await client.query(
+          `UPDATE invoice_item_serials
+           SET returned_at = NOW()
+           WHERE id = ANY($1::int[]) AND returned_at IS NULL`,
+          [l.serials.map((serial) => serial.id)]
+        );
+      }
       await client.query(
         `INSERT INTO sales_return_items
            (return_id, invoice_item_id, product_id, quantity, unit_price, line_total, cost_price)
