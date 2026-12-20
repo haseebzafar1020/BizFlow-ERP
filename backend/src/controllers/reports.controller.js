@@ -1,4 +1,5 @@
 import pool from '../db/index.js';
+import { handleError } from '../utils/common.js';
 
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
@@ -83,8 +84,7 @@ export async function getDailyReport(req, res) {
       credit_today: round2(b.credit_open),
     });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Server error' });
+    handleError(res, err);
   }
 }
 
@@ -138,7 +138,6 @@ export async function getReceivables(req, res) {
       },
     });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Server error' });
+    handleError(res, err);
   }
 }

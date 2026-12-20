@@ -30,6 +30,16 @@ Local PostgreSQL. No Docker.
 
 Rule: a migration that already ran is never edited. A new change is a new numbered file. Run the new migration before using the new code.
 
+## New computer
+
+Export the real database schema with:
+
+```sh
+pg_dump -U erp_user -h localhost -d erp_db -s -f database/schema_snapshot.sql
+```
+
+New computer: run `schema_snapshot.sql` instead of 001-018.
+
 ## How to run a file in pgAdmin
 
 1. Select the **`erp_db`** database (not `postgres`).

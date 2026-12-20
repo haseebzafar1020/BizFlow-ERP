@@ -1,4 +1,5 @@
 import pool from '../db/index.js';
+import { handleError as handleCommonError } from '../utils/common.js';
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -19,8 +20,7 @@ function handleError(res, err) {
   if (err instanceof HttpError) {
     return res.status(err.status).json({ error: err.message });
   }
-  console.error(err);
-  return res.status(500).json({ error: 'Server error' });
+  return handleCommonError(res, err);
 }
 
 // ---------------------------------------------------------

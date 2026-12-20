@@ -1,4 +1,5 @@
 import pool from '../db/index.js';
+import { handleError } from '../utils/common.js';
 
 // GET /api/customers?search=ali
 export const getCustomers = async (req, res) => {
@@ -13,8 +14,7 @@ export const getCustomers = async (req, res) => {
     );
     res.json(result.rows);
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Server error' });
+    handleError(res, err);
   }
 };
 
@@ -30,8 +30,7 @@ export const getCustomerById = async (req, res) => {
     }
     res.json(result.rows[0]);
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Server error' });
+    handleError(res, err);
   }
 };
 
@@ -49,8 +48,7 @@ export const createCustomer = async (req, res) => {
     );
     res.status(201).json(result.rows[0]);
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Server error' });
+    handleError(res, err);
   }
 };
 
@@ -73,8 +71,7 @@ export const updateCustomer = async (req, res) => {
     }
     res.json(result.rows[0]);
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Server error' });
+    handleError(res, err);
   }
 };
 
@@ -97,7 +94,6 @@ export const deleteCustomer = async (req, res) => {
     );
     res.json({ message: 'Customer deleted' });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Server error' });
+    handleError(res, err);
   }
 };

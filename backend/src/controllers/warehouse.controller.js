@@ -1,4 +1,5 @@
 import pool from '../db/index.js';
+import { isInvalidInputError } from '../utils/common.js';
 // get warehouse 
 export const getWarehouses = async (req, res) => {
   try {
@@ -7,7 +8,9 @@ export const getWarehouses = async (req, res) => {
     );
     res.json(result.rows);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
@@ -25,7 +28,9 @@ export const getWarehouseById = async (req, res) => {
 
     res.json(result.rows[0]);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
@@ -47,10 +52,12 @@ export const createWarehouse = async (req, res) => {
 
     res.status(201).json(result.rows[0]);
   } catch (error) {
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
     if (error.code === '23505') {
       return res.status(409).json({ message: 'Warehouse code already exists' });
     }
-    res.status(500).json({ message: error.message });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
@@ -78,10 +85,12 @@ export const updateWarehouse = async (req, res) => {
 
     res.json(result.rows[0]);
   } catch (error) {
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
     if (error.code === '23505') {
       return res.status(409).json({ message: 'Warehouse code already exists' });
     }
-    res.status(500).json({ message: error.message });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
@@ -119,6 +128,8 @@ export const deleteWarehouse = async (req, res) => {
 
     res.json({ message: 'Warehouse deleted' });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   }
 };

@@ -44,7 +44,8 @@ app.get('/health/db', async (req, res) => {
     const result = await pool.query('SELECT NOW()');
     res.json({ status: 'ok', time: result.rows[0].now });
   } catch (error) {
-    res.status(500).json({ status: 'error', message: error.message });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   }
 });
 
