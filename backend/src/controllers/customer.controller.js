@@ -79,15 +79,28 @@ export const updateCustomer = async (req, res) => {
 export const deleteCustomer = async (req, res) => {
   try {
     const found = await pool.query(
-      'SELECT name FROM customers WHERE id = $1 AND is_active = true',
+      'SELECT name, is_walkin FROM customers WHERE id = $1 AND is_active = true',
       [req.params.id]
     );
     if (found.rows.length === 0) {
       return res.status(404).json({ error: 'Customer not found' });
     }
-    if (found.rows[0].name === 'Walk-in Customer') {
+    if (found.rows[0].is_walkin) {
       return res.status(409).json({ error: 'Walk-in Customer cannot be deleted' });
     }
+
+    const openBills = await pool.query(
+      `SELECT 1 FROM invoices
+       WHERE customer_id = $1 AND status IN ('unpaid', 'partial')
+       LIMIT 1`,
+      [req.params.id]
+    );
+    if (openBills.rowCount > 0) {
+      return res.status(409).json({
+        error: 'This customer has unpaid bills. Receive the payment first.',
+      });
+    }
+
     await pool.query(
       'UPDATE customers SET is_active = false, updated_at = NOW() WHERE id = $1',
       [req.params.id]

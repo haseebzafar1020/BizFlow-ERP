@@ -1,5 +1,5 @@
 import pool from '../db/index.js';
-import { handleError as handleCommonError } from '../utils/common.js';
+import { handleError as handleCommonError, isDate } from '../utils/common.js';
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -52,6 +52,9 @@ export async function getCustomerLedger(req, res) {
     const customerId = Number(req.params.customerId);
     if (!Number.isInteger(customerId)) return res.status(400).json({ error: 'Invalid id' });
     const { from, to } = req.query;
+    if ((from && !isDate(from)) || (to && !isDate(to))) {
+      return res.status(400).json({ error: 'Invalid date' });
+    }
 
     const cust = await pool.query('SELECT id, name, phone FROM customers WHERE id = $1', [
       customerId,
@@ -59,7 +62,7 @@ export async function getCustomerLedger(req, res) {
     if (cust.rowCount === 0) return res.status(404).json({ error: 'Customer not found' });
 
     const rowsRes = await pool.query(
-      `SELECT * FROM (
+      `WITH ledger AS (
          SELECT i.created_at AS date, i.id AS ref_id, 'bill' AS kind,
                 i.invoice_no AS detail, i.total AS debit, 0 AS credit
          FROM invoices i
@@ -70,25 +73,56 @@ export async function getCustomerLedger(req, res) {
          FROM payments p
          JOIN invoices i ON i.id = p.invoice_id
          WHERE p.customer_id = $1 AND i.status <> 'cancelled'
-       ) x
-       ORDER BY date, kind DESC, ref_id`,
-      [customerId]
+       ),
+       balances AS (
+         SELECT ledger.*,
+                SUM(debit - credit) OVER (
+                  ORDER BY date, kind, ref_id
+                  ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                ) AS balance
+         FROM ledger
+       ),
+       filtered AS (
+         SELECT * FROM balances
+         WHERE ($2::date IS NULL OR date >= $2::date)
+           AND ($3::date IS NULL OR date < $3::date + 1)
+       ),
+       opening AS (
+         SELECT COALESCE(
+           (SELECT balance FROM balances
+            WHERE $2::date IS NOT NULL AND date < $2::date
+            ORDER BY date DESC, kind DESC, ref_id DESC
+            LIMIT 1),
+           0
+         ) AS opening_balance
+       ),
+       results AS (
+         SELECT date, ref_id, kind, detail, debit, credit, balance,
+                false AS is_opening
+         FROM filtered
+         UNION ALL
+         SELECT NULL::timestamp, NULL::integer, NULL::text, NULL::text,
+                NULL::numeric, NULL::numeric, NULL::numeric, true
+       )
+       SELECT results.*, opening.opening_balance
+       FROM results CROSS JOIN opening
+       ORDER BY date, kind, ref_id`,
+      [customerId, from || null, to || null]
     );
 
-    let running = 0;
-    const all = rowsRes.rows.map((r) => {
-      running = round2(running + Number(r.debit) - Number(r.credit));
-      return { ...r, debit: Number(r.debit), credit: Number(r.credit), balance: running };
-    });
-
-    const fromD = from ? new Date(from) : null;
-    const toD = to ? new Date(new Date(to).getTime() + 24 * 3600 * 1000) : null;
-    const opening = fromD
-      ? all.filter((r) => new Date(r.date) < fromD).slice(-1)[0]?.balance ?? 0
-      : 0;
-    const rows = all.filter(
-      (r) => (!fromD || new Date(r.date) >= fromD) && (!toD || new Date(r.date) < toD)
-    );
+    const openingRow = rowsRes.rows.find((row) => row.is_opening);
+    const opening = round2(Number(openingRow.opening_balance));
+    const rows = rowsRes.rows
+      .filter((row) => !row.is_opening)
+      .map((row) => ({
+        date: row.date,
+        ref_id: row.ref_id,
+        kind: row.kind,
+        detail: row.detail,
+        debit: Number(row.debit),
+        credit: Number(row.credit),
+        balance: round2(Number(row.balance)),
+      }));
 
     const totalSale = round2(rows.reduce((s, r) => s + r.debit, 0));
     const totalPaid = round2(rows.reduce((s, r) => s + r.credit, 0));
@@ -504,6 +538,9 @@ export async function createInvoice(req, res) {
 export async function getInvoices(req, res) {
   try {
     const { status, customer_id, search, from, to } = req.query;
+    if ((from && !isDate(from)) || (to && !isDate(to))) {
+      return res.status(400).json({ error: 'Invalid date' });
+    }
     const overdue = req.query.overdue === '1';
     const pageSize = Math.min(Math.max(Number(req.query.page_size) || 50, 1), 200);
     const page = Math.max(Number(req.query.page) || 1, 1);
