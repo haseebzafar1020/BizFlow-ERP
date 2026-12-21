@@ -1,5 +1,11 @@
 import pool from '../db/index.js';
-import { HttpError, round2, handleError } from '../utils/common.js';
+import {
+  HttpError,
+  handleError,
+  isDate,
+  isPositiveMoneyAmount,
+  round2,
+} from '../utils/common.js';
 
 const DUE_SQL = `COALESCE((SELECT SUM(p.total - p.amount_paid)
                            FROM purchases p
@@ -47,11 +53,19 @@ export async function createSupplier(req, res) {
   const phone = String(req.body.phone || '').trim() || null;
   const email = String(req.body.email || '').trim() || null;
   const address = String(req.body.address || '').trim() || null;
-  const opening = round2(Number(req.body.opening_balance || 0));
+  const rawOpening = req.body.opening_balance;
+  const numericOpening = Number(rawOpening || 0);
+  const opening = round2(numericOpening);
 
   if (!name) return res.status(400).json({ error: 'name is required' });
-  if (Number.isNaN(opening) || opening < 0) {
-    return res.status(400).json({ error: 'opening_balance must be 0 or more' });
+  if (
+    !Number.isFinite(numericOpening) ||
+    numericOpening < 0 ||
+    (numericOpening > 0 && !isPositiveMoneyAmount(rawOpening))
+  ) {
+    return res
+      .status(400)
+      .json({ error: 'opening_balance must be 0 or more with at most 2 decimal places' });
   }
 
   const client = await pool.connect();
@@ -67,16 +81,69 @@ export async function createSupplier(req, res) {
 
     // Old dues become one special "opening" purchase (no items, no stock)
     if (opening > 0) {
+      const number = await client.query(
+        `SELECT 'OBP-' || LPAD(nextval('purchase_opening_no_seq')::text, 6, '0') AS purchase_no`
+      );
       await client.query(
         `INSERT INTO purchases
-           (kind, supplier_id, subtotal, total, amount_paid, status, note)
-         VALUES ('opening', $1, $2, $2, 0, 'unpaid', 'Opening balance')`,
-        [supplier.id, opening]
+           (purchase_no, kind, is_opening, supplier_id, subtotal, total, amount_paid, status, note)
+         VALUES ($1, 'opening', true, $2, $3, $3, 0, 'unpaid', 'Opening balance')`,
+        [number.rows[0].purchase_no, supplier.id, opening]
       );
     }
 
     await client.query('COMMIT');
     res.status(201).json({ ...supplier, due: opening });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    handleError(res, err);
+  } finally {
+    client.release();
+  }
+}
+
+export async function createSupplierOpeningBalance(req, res) {
+  const rawAmount = req.body?.amount;
+  const rawDate = req.body?.as_of_date;
+  const note = String(req.body?.note || '').trim() || null;
+  if (!isPositiveMoneyAmount(rawAmount)) {
+    return res.status(400).json({ error: 'amount must be above 0 with at most 2 decimal places' });
+  }
+  if (rawDate != null && rawDate !== '' && !isDate(rawDate)) {
+    return res.status(400).json({ error: 'as_of_date must be a valid YYYY-MM-DD date' });
+  }
+
+  const amount = round2(Number(rawAmount));
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const supplier = await client.query(
+      'SELECT id FROM suppliers WHERE id = $1 AND is_active = true FOR UPDATE',
+      [req.params.id]
+    );
+    if (supplier.rowCount === 0) throw new HttpError(404, 'Supplier not found');
+
+    const todayResult = await client.query('SELECT CURRENT_DATE::text AS today');
+    const asOfDate = rawDate || todayResult.rows[0].today;
+    if (asOfDate > todayResult.rows[0].today) {
+      throw new HttpError(400, 'as_of_date cannot be in the future');
+    }
+
+    const number = await client.query(
+      `SELECT 'OBP-' || LPAD(nextval('purchase_opening_no_seq')::text, 6, '0') AS purchase_no`
+    );
+    const purchase = await client.query(
+      `INSERT INTO purchases
+         (purchase_no, kind, is_opening, supplier_id, purchase_date, subtotal, discount,
+          total, amount_paid, status, note, created_at)
+       VALUES ($1, 'opening', true, $2, $3::date, $4, 0, $4, 0, 'unpaid', $5, $3::date::timestamp)
+       RETURNING *`,
+      [number.rows[0].purchase_no, req.params.id, asOfDate, amount, note]
+    );
+
+    await client.query('COMMIT');
+    res.status(201).json(purchase.rows[0]);
   } catch (err) {
     await client.query('ROLLBACK');
     handleError(res, err);

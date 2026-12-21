@@ -138,7 +138,7 @@ export async function createPurchase(req, res) {
       `SELECT id, purchase_no, total, amount_paid
        FROM purchases
        WHERE supplier_id = $1 AND status IN ('unpaid', 'partial')
-       ORDER BY id
+       ORDER BY created_at, id
        FOR UPDATE`,
       [supplier_id]
     );
@@ -302,8 +302,12 @@ export async function getPurchases(req, res) {
 
     const sums = await pool.query(
       `SELECT COUNT(*)::int AS count,
-              COALESCE(SUM(p.total) FILTER (WHERE p.status <> 'cancelled'), 0) AS sum_total,
-              COALESCE(SUM(p.amount_paid) FILTER (WHERE p.status <> 'cancelled'), 0) AS sum_paid
+              COALESCE(SUM(p.total) FILTER (
+                WHERE p.status <> 'cancelled' AND NOT p.is_opening AND p.kind <> 'opening'
+              ), 0) AS sum_total,
+              COALESCE(SUM(p.amount_paid) FILTER (
+                WHERE p.status <> 'cancelled' AND NOT p.is_opening AND p.kind <> 'opening'
+              ), 0) AS sum_paid
        FROM purchases p
        JOIN suppliers s ON s.id = p.supplier_id
        ${where}`,
@@ -483,15 +487,24 @@ export async function cancelPurchase(req, res) {
     if (r.rowCount === 0) throw new HttpError(404, 'Purchase not found');
 
     const pur = r.rows[0];
-    if (pur.kind === 'opening') {
-      throw new HttpError(409, 'An opening balance cannot be cancelled');
-    }
     if (pur.status === 'cancelled') {
       throw new HttpError(409, 'Purchase is already cancelled');
     }
+    if (pur.is_opening || pur.kind === 'opening') {
+      if (Number(pur.amount_paid) > 0) {
+        throw new HttpError(409, 'Payments were already made on this opening balance');
+      }
+      const updated = await client.query(
+        `UPDATE purchases SET status = 'cancelled', updated_at = NOW()
+         WHERE id = $1 RETURNING *`,
+        [id]
+      );
+      await client.query('COMMIT');
+      return res.json({ ...updated.rows[0], refunded: 0 });
+    }
 
     const items = await client.query(
-      `SELECT it.product_id, it.quantity, p.name
+      `SELECT it.product_id, it.quantity, it.returned_qty, p.name
        FROM purchase_items it
        JOIN products p ON p.id = it.product_id
        WHERE it.purchase_id = $1
@@ -500,28 +513,30 @@ export async function cancelPurchase(req, res) {
     );
 
     for (const it of items.rows) {
+      const remaining = Number(it.quantity) - Number(it.returned_qty || 0);
+      if (remaining <= 0) continue;
       const s = await client.query(
         'SELECT quantity FROM stock WHERE product_id = $1 AND warehouse_id = $2 FOR UPDATE',
         [it.product_id, pur.warehouse_id]
       );
       const have = s.rowCount ? s.rows[0].quantity : 0;
-      if (have < it.quantity) {
+      if (have < remaining) {
         throw new HttpError(
           409,
-          `Cannot cancel: "${it.name}" has only ${have} in stock, but this purchase added ${it.quantity} (some was already sold or moved)`
+          `Cannot cancel: "${it.name}" has only ${have} in stock, but ${remaining} remains from this purchase (some was sold, moved, or returned)`
         );
       }
 
       await client.query(
         `UPDATE stock SET quantity = quantity - $1, updated_at = NOW()
          WHERE product_id = $2 AND warehouse_id = $3`,
-        [it.quantity, it.product_id, pur.warehouse_id]
+        [remaining, it.product_id, pur.warehouse_id]
       );
 
       await client.query(
         `INSERT INTO stock_movements (product_id, warehouse_id, quantity_change, type, reason)
          VALUES ($1, $2, $3, 'purchase_cancel', $4)`,
-        [it.product_id, pur.warehouse_id, -it.quantity, `Cancelled ${pur.purchase_no}`]
+        [it.product_id, pur.warehouse_id, -remaining, `Cancelled ${pur.purchase_no}`]
       );
 
       // Cost goes back to the latest remaining purchase of this product
@@ -529,7 +544,8 @@ export async function cancelPurchase(req, res) {
         `SELECT pi.unit_cost, pu.subtotal, pu.total
          FROM purchase_items pi
          JOIN purchases pu ON pu.id = pi.purchase_id
-         WHERE pi.product_id = $1 AND pu.status <> 'cancelled' AND pu.id <> $2
+         WHERE pi.product_id = $1 AND pu.status <> 'cancelled'
+           AND NOT pu.is_opening AND pu.kind <> 'opening' AND pu.id <> $2
          ORDER BY pu.purchase_date DESC, pu.id DESC
          LIMIT 1`,
         [it.product_id, id]
@@ -598,7 +614,7 @@ export async function paySupplier(req, res) {
       `SELECT id, purchase_no, total, amount_paid
        FROM purchases
        WHERE supplier_id = $1 AND status IN ('unpaid', 'partial')
-       ORDER BY id
+       ORDER BY created_at, id
        FOR UPDATE`,
       [supplierId]
     );
@@ -663,17 +679,19 @@ export async function getSupplierLedger(req, res) {
     // Bills (we owe more) and payments (we owe less), oldest first.
     // Cancelled bills and their payments are left out.
     const rowsRes = await pool.query(
-      `SELECT to_char(x.d, 'YYYY-MM-DD') AS date, x.kind, x.ref_id, x.detail, x.bill, x.paid
+      `      SELECT to_char(x.d, 'YYYY-MM-DD') AS date, x.kind, x.ref_id, x.detail,
+             x.bill, x.paid, x.is_opening
        FROM (
-         SELECT p.purchase_date AS d, 0 AS ord, p.id AS ref_id, 'bill' AS kind,
-                CASE WHEN p.kind = 'opening' THEN 'Opening balance'
+        SELECT p.purchase_date AS d, 0 AS ord, p.id AS ref_id, 'bill' AS kind,
+               CASE WHEN p.is_opening OR p.kind = 'opening' THEN 'Opening balance'
                      ELSE p.purchase_no || COALESCE(' (' || p.supplier_bill_no || ')', '') END AS detail,
-                p.total AS bill, 0 AS paid
+               p.total AS bill, 0 AS paid,
+               (p.is_opening OR p.kind = 'opening') AS is_opening
          FROM purchases p
          WHERE p.supplier_id = $1 AND p.status <> 'cancelled'
          UNION ALL
          SELECT sp.created_at::date, 1, sp.id, 'payment',
-                'Payment (' || p.purchase_no || ', ' || sp.method || ')', 0, sp.amount
+               'Payment (' || p.purchase_no || ', ' || sp.method || ')', 0, sp.amount, false
          FROM supplier_payments sp
          JOIN purchases p ON p.id = sp.purchase_id
          WHERE sp.supplier_id = $1 AND p.status <> 'cancelled'
@@ -693,7 +711,7 @@ export async function getSupplierLedger(req, res) {
     const rows = all.filter((r) => (!from || r.date >= from) && (!to || r.date <= to));
 
     const open = await pool.query(
-      `SELECT id, purchase_no, supplier_bill_no, kind,
+      `SELECT id, purchase_no, supplier_bill_no, kind, is_opening,
               to_char(purchase_date, 'YYYY-MM-DD') AS purchase_date,
               total, amount_paid, (total - amount_paid) AS balance, status
        FROM purchases
@@ -705,7 +723,9 @@ export async function getSupplierLedger(req, res) {
     res.json({
       supplier: sup.rows[0],
       summary: {
-        total_purchases: round2(rows.reduce((s, r) => s + r.bill, 0)),
+        total_purchases: round2(
+          rows.reduce((s, r) => s + (r.is_opening ? 0 : r.bill), 0)
+        ),
         total_paid: round2(rows.reduce((s, r) => s + r.paid, 0)),
         due: round2(open.rows.reduce((s, r) => s + Number(r.balance), 0)),
         open_bills: open.rowCount,

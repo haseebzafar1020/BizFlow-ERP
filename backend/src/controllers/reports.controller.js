@@ -1,4 +1,5 @@
 import pool from '../db/index.js';
+import { handleError } from '../utils/common.js';
 
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
@@ -15,16 +16,23 @@ export async function getDailyReport(req, res) {
     const [bills, cancelled, returns, methods, oldDue] = await Promise.all([
       pool.query(
         `SELECT COUNT(*) FILTER (WHERE status <> 'cancelled')::int AS bills,
-                COALESCE(SUM(total + returned_amount) FILTER (WHERE status <> 'cancelled'), 0) AS sale,
-                COALESCE(SUM(discount) FILTER (WHERE status <> 'cancelled'), 0) AS discount,
-                COALESCE(SUM(total - amount_paid) FILTER (WHERE status IN ('unpaid','partial')), 0) AS credit_open
+                COALESCE(SUM(total + returned_amount) FILTER (
+                  WHERE status <> 'cancelled' AND NOT is_opening
+                ), 0) AS sale,
+                COALESCE(SUM(discount) FILTER (
+                  WHERE status <> 'cancelled' AND NOT is_opening
+                ), 0) AS discount,
+                COALESCE(SUM(total - amount_paid) FILTER (
+                  WHERE status IN ('unpaid','partial') AND NOT is_opening
+                ), 0) AS credit_open
          FROM invoices
-         WHERE created_at::date = $1::date`,
+         WHERE created_at::date = $1::date AND NOT is_opening`,
         [d]
       ),
       pool.query(
         `SELECT COUNT(*)::int AS n FROM invoices
-         WHERE status = 'cancelled' AND updated_at::date = $1::date`,
+         WHERE status = 'cancelled' AND NOT is_opening
+           AND updated_at::date = $1::date`,
         [d]
       ),
       pool.query(
@@ -83,8 +91,7 @@ export async function getDailyReport(req, res) {
       credit_today: round2(b.credit_open),
     });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Server error' });
+    handleError(res, err);
   }
 }
 
@@ -138,7 +145,6 @@ export async function getReceivables(req, res) {
       },
     });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: 'Server error' });
+    handleError(res, err);
   }
 }

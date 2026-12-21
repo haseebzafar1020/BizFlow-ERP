@@ -1,4 +1,5 @@
 import pool from '../db/index.js';
+import { handleError as handleCommonError, isDate } from '../utils/common.js';
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -19,8 +20,7 @@ function handleError(res, err) {
   if (err instanceof HttpError) {
     return res.status(err.status).json({ error: err.message });
   }
-  console.error(err);
-  return res.status(500).json({ error: 'Server error' });
+  return handleCommonError(res, err);
 }
 
 // ---------------------------------------------------------
@@ -52,6 +52,9 @@ export async function getCustomerLedger(req, res) {
     const customerId = Number(req.params.customerId);
     if (!Number.isInteger(customerId)) return res.status(400).json({ error: 'Invalid id' });
     const { from, to } = req.query;
+    if ((from && !isDate(from)) || (to && !isDate(to))) {
+      return res.status(400).json({ error: 'Invalid date' });
+    }
 
     const cust = await pool.query('SELECT id, name, phone FROM customers WHERE id = $1', [
       customerId,
@@ -59,9 +62,11 @@ export async function getCustomerLedger(req, res) {
     if (cust.rowCount === 0) return res.status(404).json({ error: 'Customer not found' });
 
     const rowsRes = await pool.query(
-      `SELECT * FROM (
-         SELECT i.created_at AS date, i.id AS ref_id, 'bill' AS kind,
-                i.invoice_no AS detail, i.total AS debit, 0 AS credit
+      `WITH ledger AS (
+         SELECT i.created_at AS date, i.id AS ref_id,
+                CASE WHEN i.is_opening THEN 'opening' ELSE 'bill' END AS kind,
+                CASE WHEN i.is_opening THEN 'Opening balance' ELSE i.invoice_no END AS detail,
+                i.total AS debit, 0 AS credit
          FROM invoices i
          WHERE i.customer_id = $1 AND i.status <> 'cancelled'
          UNION ALL
@@ -70,31 +75,64 @@ export async function getCustomerLedger(req, res) {
          FROM payments p
          JOIN invoices i ON i.id = p.invoice_id
          WHERE p.customer_id = $1 AND i.status <> 'cancelled'
-       ) x
-       ORDER BY date, kind DESC, ref_id`,
-      [customerId]
+       ),
+       balances AS (
+         SELECT ledger.*,
+                SUM(debit - credit) OVER (
+                  ORDER BY date, kind, ref_id
+                  ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                ) AS balance
+         FROM ledger
+       ),
+       filtered AS (
+         SELECT * FROM balances
+         WHERE ($2::date IS NULL OR date >= $2::date)
+           AND ($3::date IS NULL OR date < $3::date + 1)
+       ),
+       opening AS (
+         SELECT COALESCE(
+           (SELECT balance FROM balances
+            WHERE $2::date IS NOT NULL AND date < $2::date
+            ORDER BY date DESC, kind DESC, ref_id DESC
+            LIMIT 1),
+           0
+         ) AS opening_balance
+       ),
+       results AS (
+         SELECT date, ref_id, kind, detail, debit, credit, balance,
+                false AS is_opening
+         FROM filtered
+         UNION ALL
+         SELECT NULL::timestamp, NULL::integer, NULL::text, NULL::text,
+                NULL::numeric, NULL::numeric, NULL::numeric, true
+       )
+       SELECT results.*, opening.opening_balance
+       FROM results CROSS JOIN opening
+       ORDER BY date, kind, ref_id`,
+      [customerId, from || null, to || null]
     );
 
-    let running = 0;
-    const all = rowsRes.rows.map((r) => {
-      running = round2(running + Number(r.debit) - Number(r.credit));
-      return { ...r, debit: Number(r.debit), credit: Number(r.credit), balance: running };
-    });
+    const openingRow = rowsRes.rows.find((row) => row.is_opening);
+    const opening = round2(Number(openingRow.opening_balance));
+    const rows = rowsRes.rows
+      .filter((row) => !row.is_opening)
+      .map((row) => ({
+        date: row.date,
+        ref_id: row.ref_id,
+        kind: row.kind,
+        detail: row.detail,
+        debit: Number(row.debit),
+        credit: Number(row.credit),
+        balance: round2(Number(row.balance)),
+      }));
 
-    const fromD = from ? new Date(from) : null;
-    const toD = to ? new Date(new Date(to).getTime() + 24 * 3600 * 1000) : null;
-    const opening = fromD
-      ? all.filter((r) => new Date(r.date) < fromD).slice(-1)[0]?.balance ?? 0
-      : 0;
-    const rows = all.filter(
-      (r) => (!fromD || new Date(r.date) >= fromD) && (!toD || new Date(r.date) < toD)
+    const totalSale = round2(
+      rows.reduce((s, r) => s + (r.kind === 'opening' ? 0 : r.debit), 0)
     );
-
-    const totalSale = round2(rows.reduce((s, r) => s + r.debit, 0));
     const totalPaid = round2(rows.reduce((s, r) => s + r.credit, 0));
 
     const open = await pool.query(
-      `SELECT id, invoice_no, created_at, total, amount_paid,
+      `SELECT id, invoice_no, is_opening, created_at, total, amount_paid,
               (total - amount_paid) AS balance, status
        FROM invoices
        WHERE customer_id = $1 AND status IN ('unpaid', 'partial')
@@ -147,7 +185,7 @@ export async function receiveCustomerPayment(req, res) {
       `SELECT id, invoice_no, total, amount_paid
        FROM invoices
        WHERE customer_id = $1 AND status IN ('unpaid', 'partial')
-       ORDER BY id
+       ORDER BY created_at, id
        FOR UPDATE`,
       [customerId]
     );
@@ -321,8 +359,7 @@ export async function createInvoice(req, res) {
            JOIN invoices i ON i.id = it2.invoice_id
            WHERE LOWER(s.serial_no) = ANY($1::text[])
              AND i.status <> 'cancelled'
-             AND COALESCE((SELECT SUM(ri.quantity) FROM sales_return_items ri
-                           WHERE ri.invoice_item_id = it2.id), 0) < it2.quantity
+             AND s.returned_at IS NULL
            LIMIT 1`,
           [it._serials.map((x) => x.toLowerCase())]
         );
@@ -371,7 +408,7 @@ export async function createInvoice(req, res) {
             `SELECT id, invoice_no, total, amount_paid
              FROM invoices
              WHERE customer_id = $1 AND status IN ('unpaid', 'partial')
-             ORDER BY id
+             ORDER BY created_at, id
              FOR UPDATE`,
             [customer_id]
           )
@@ -504,6 +541,9 @@ export async function createInvoice(req, res) {
 export async function getInvoices(req, res) {
   try {
     const { status, customer_id, search, from, to } = req.query;
+    if ((from && !isDate(from)) || (to && !isDate(to))) {
+      return res.status(400).json({ error: 'Invalid date' });
+    }
     const overdue = req.query.overdue === '1';
     const pageSize = Math.min(Math.max(Number(req.query.page_size) || 50, 1), 200);
     const page = Math.max(Number(req.query.page) || 1, 1);
@@ -528,8 +568,12 @@ export async function getInvoices(req, res) {
 
     const sums = await pool.query(
       `SELECT COUNT(*)::int AS count,
-              COALESCE(SUM(i.total) FILTER (WHERE i.status <> 'cancelled'), 0) AS sum_total,
-              COALESCE(SUM(i.amount_paid) FILTER (WHERE i.status <> 'cancelled'), 0) AS sum_paid
+              COALESCE(SUM(i.total) FILTER (
+                WHERE i.status <> 'cancelled' AND NOT i.is_opening
+              ), 0) AS sum_total,
+              COALESCE(SUM(i.amount_paid) FILTER (
+                WHERE i.status <> 'cancelled' AND NOT i.is_opening
+              ), 0) AS sum_paid
        FROM invoices i
        JOIN customers c ON c.id = i.customer_id
        ${where}`,
@@ -592,7 +636,16 @@ export async function getInvoice(req, res) {
                         WHERE ri.invoice_item_id = it.id), 0)::int AS returned_qty,
               COALESCE((SELECT ARRAY_AGG(s.serial_no ORDER BY s.id)
                         FROM invoice_item_serials s
-                        WHERE s.invoice_item_id = it.id), ARRAY[]::text[]) AS serials
+                        WHERE s.invoice_item_id = it.id), ARRAY[]::text[]) AS serials,
+              COALESCE((SELECT JSON_AGG(
+                          JSON_BUILD_OBJECT(
+                            'id', s.id,
+                            'serial_no', s.serial_no,
+                            'returned', s.returned_at IS NOT NULL
+                          ) ORDER BY s.id
+                        )
+                        FROM invoice_item_serials s
+                        WHERE s.invoice_item_id = it.id), '[]'::json) AS serial_rows
        FROM invoice_items it
        JOIN products p ON p.id = it.product_id
        WHERE it.invoice_id = $1
@@ -698,6 +751,18 @@ export async function cancelInvoice(req, res) {
     if (invoice.status === 'cancelled') {
       throw new HttpError(409, 'Invoice is already cancelled');
     }
+    if (invoice.is_opening) {
+      if (Number(invoice.amount_paid) > 0) {
+        throw new HttpError(409, 'Payments were already received on this opening balance');
+      }
+      const updated = await client.query(
+        `UPDATE invoices SET status = 'cancelled', updated_at = NOW()
+         WHERE id = $1 RETURNING *`,
+        [id]
+      );
+      await client.query('COMMIT');
+      return res.json({ ...updated.rows[0], refunded: 0 });
+    }
 
     // Only the quantity that was not already returned goes back to stock
     const items = await client.query(
@@ -757,7 +822,7 @@ export async function cancelInvoice(req, res) {
 
 // ---------------------------------------------------------
 // POST /api/invoices/:id/returns
-// body: items [{ invoice_item_id, quantity }], refund_method, note
+// body: items [{ invoice_item_id, quantity, serials? }], refund_method, note
 // ---------------------------------------------------------
 export async function createReturn(req, res) {
   const id = Number(req.params.id);
@@ -787,6 +852,9 @@ export async function createReturn(req, res) {
     const inv = await client.query('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [id]);
     if (inv.rowCount === 0) throw new HttpError(404, 'Invoice not found');
     const invoice = inv.rows[0];
+    if (invoice.is_opening) {
+      throw new HttpError(409, 'An opening balance has no items to return');
+    }
     if (invoice.status === 'cancelled') {
       throw new HttpError(409, 'Cancelled invoice cannot take a return');
     }
@@ -808,6 +876,7 @@ export async function createReturn(req, res) {
 
     const lines = [];
     let value = 0;
+    const seenSerials = new Set();
     for (const it of items) {
       const row = byId.get(Number(it.invoice_item_id));
       if (!row) throw new HttpError(404, `Item ${it.invoice_item_id} is not on this bill`);
@@ -816,9 +885,54 @@ export async function createReturn(req, res) {
       if (qty > left) {
         throw new HttpError(409, `"${row.name}": only ${left} can still be returned`);
       }
+
+      const serialRows = await client.query(
+        `SELECT id, serial_no, returned_at
+         FROM invoice_item_serials
+         WHERE invoice_item_id = $1
+         ORDER BY id
+         FOR UPDATE`,
+        [row.id]
+      );
+      let selectedSerials = [];
+      if (serialRows.rowCount > 0) {
+        if (!Array.isArray(it.serials) || it.serials.length !== qty) {
+          throw new HttpError(
+            400,
+            `Select which serial numbers are being returned for "${row.name}"`
+          );
+        }
+
+        const serialsByKey = new Map(
+          serialRows.rows.map((serial) => [serial.serial_no.trim().toLowerCase(), serial])
+        );
+        selectedSerials = it.serials.map((serialNo) => {
+          if (typeof serialNo !== 'string' || !serialNo.trim()) {
+            throw new HttpError(
+              400,
+              `Select which serial numbers are being returned for "${row.name}"`
+            );
+          }
+          const key = serialNo.trim().toLowerCase();
+          if (seenSerials.has(key)) {
+            throw new HttpError(400, `Serial "${serialNo}" is selected more than once`);
+          }
+          seenSerials.add(key);
+
+          const serial = serialsByKey.get(key);
+          if (!serial || serial.returned_at !== null) {
+            throw new HttpError(
+              400,
+              `Select which serial numbers are being returned for "${row.name}"`
+            );
+          }
+          return serial;
+        });
+      }
+
       const lineTotal = round2(Number(row.unit_price) * qty * ratio);
       value = round2(value + lineTotal);
-      lines.push({ row, qty, lineTotal });
+      lines.push({ row, qty, lineTotal, serials: selectedSerials });
     }
 
     value = Math.min(value, Number(invoice.total));
@@ -836,6 +950,14 @@ export async function createReturn(req, res) {
 
     lines.sort((a, b) => a.row.product_id - b.row.product_id);
     for (const l of lines) {
+      if (l.serials.length > 0) {
+        await client.query(
+          `UPDATE invoice_item_serials
+           SET returned_at = NOW()
+           WHERE id = ANY($1::int[]) AND returned_at IS NULL`,
+          [l.serials.map((serial) => serial.id)]
+        );
+      }
       await client.query(
         `INSERT INTO sales_return_items
            (return_id, invoice_item_id, product_id, quantity, unit_price, line_total, cost_price)

@@ -19,6 +19,10 @@ pnpm-debug.log*
 dist/
 build/
 
+# Database backups
+backups/
+*.dump
+
 # Testing
 coverage/
 

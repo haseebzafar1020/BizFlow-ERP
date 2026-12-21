@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
+import OpeningBalanceModal from '../OpeningBalanceModal';
+import ReceivePaymentModal from '../sales/ReceivePaymentModal';
 
 const emptyForm = { name: '', phone: '', email: '', address: '' };
 
@@ -10,6 +12,8 @@ export default function CustomersTab() {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState('');
+  const [openingCustomer, setOpeningCustomer] = useState(null);
+  const [paymentCustomer, setPaymentCustomer] = useState(null);
 
   // Load customers (again whenever the search text changes)
   const loadCustomers = async () => {
@@ -104,13 +108,14 @@ export default function CustomersTab() {
             <th>Phone</th>
             <th>Email</th>
             <th>Address</th>
+            <th>Opening balance</th>
             <th>Actions</th>
           </tr>
         </thead>
         <tbody>
           {customers.length === 0 ? (
             <tr>
-              <td colSpan="5">No customers found</td>
+              <td colSpan="6">No customers found</td>
             </tr>
           ) : (
             customers.map((c) => (
@@ -120,7 +125,25 @@ export default function CustomersTab() {
                 <td>{c.email}</td>
                 <td>{c.address}</td>
                 <td>
+                  {!c.is_walkin && (
+                    <button
+                      className="secondary small"
+                      onClick={() => setOpeningCustomer(c)}
+                    >
+                      Opening balance
+                    </button>
+                  )}
+                </td>
+                <td>
                   <button onClick={() => openEdit(c)}>Edit</button>
+                  {!c.is_walkin && !/walk[\s-]*in/i.test(c.name || '') && (
+                    <button
+                      className="secondary"
+                      onClick={() => setPaymentCustomer(c)}
+                    >
+                      Receive payment
+                    </button>
+                  )}
                   {c.name !== 'Walk-in Customer' && (
                     <button className="danger" onClick={() => handleDelete(c)}>
                       Delete
@@ -167,6 +190,23 @@ export default function CustomersTab() {
             </form>
           </div>
         </div>
+      )}
+      {openingCustomer && (
+        <OpeningBalanceModal
+          name={openingCustomer.name}
+          balanceUrl={`/invoices/customer/${openingCustomer.id}/balance`}
+          createUrl={`/customers/${openingCustomer.id}/opening-balance`}
+          onClose={() => setOpeningCustomer(null)}
+          onSaved={loadCustomers}
+        />
+      )}
+      {paymentCustomer && (
+        <ReceivePaymentModal
+          customerId={paymentCustomer.id}
+          customerName={paymentCustomer.name}
+          onClose={() => setPaymentCustomer(null)}
+          onSaved={loadCustomers}
+        />
       )}
     </div>
   );

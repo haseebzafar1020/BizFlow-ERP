@@ -4,6 +4,7 @@ import api from '../../api/client';
 import { money } from '../../utils/money';
 import { ymd } from '../../utils/dates';
 import { SHOP } from '../../config/shop';
+import PurchaseReturnModal from './PurchaseReturnModal';
 
 export default function PurchaseDetailModal({ id, onClose, onChanged }) {
   const [purchase, setPurchase] = useState(null);
@@ -11,6 +12,7 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
   const [method, setMethod] = useState('cash');
   const [dueInput, setDueInput] = useState('');
   const [error, setError] = useState('');
+  const [showReturn, setShowReturn] = useState(false);
 
   const load = async () => {
     try {
@@ -49,8 +51,9 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
 
   const handleCancel = async () => {
     const paidNow = Number(purchase?.amount_paid || 0);
-    const msg =
-      paidNow > 0
+    const msg = opening
+      ? 'Cancel this opening balance?'
+      : paidNow > 0
         ? `Cancel this purchase? Stock will go down again and ${money(paidNow)} will come back from the supplier (${method}).`
         : 'Cancel this purchase? Stock will go down again.';
     if (!window.confirm(msg)) return;
@@ -88,9 +91,11 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
     );
   }
 
-  const opening = purchase.kind === 'opening';
+  const opening = purchase.is_opening || purchase.kind === 'opening';
   const cancelled = purchase.status === 'cancelled';
   const canPay = !cancelled && Number(purchase.balance) > 0;
+  const canReturn =
+    !cancelled && !opening && purchase.items.some((it) => it.quantity > (it.returned_qty || 0));
   const prev = Number(purchase.previous_balance || 0);
   const payable = Number(purchase.total) + prev;
   const paidAtPurchase = Number(purchase.previous_paid || 0) + Number(purchase.amount_paid);
@@ -110,9 +115,8 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
         </div>
 
         <h2>
-          {purchase.purchase_no} <span className={`badge ${opening ? 'opening' : purchase.status}`}>
-            {opening ? 'opening' : purchase.status}
-          </span>
+          {purchase.purchase_no} <span className={`badge ${purchase.status}`}>{purchase.status}</span>
+          {opening && <span className="badge opening">opening</span>}
         </h2>
 
         <p className="muted">
@@ -130,15 +134,15 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
         </p>
         {purchase.due_date && (
           <p className={overdue ? 'overdue-text' : 'muted'}>
-            Payment ki tareekh: <strong>{purchase.due_date}</strong>
-            {overdue && ' (late ho chuki)'}
+            Due date: <strong>{purchase.due_date}</strong>
+            {overdue && ' (overdue)'}
           </p>
         )}
         {purchase.note && <p>Note: {purchase.note}</p>}
 
         {opening ? (
-          <p className="muted">Ye purana baaqi hai (software shuru hone se pehle ka). Is me koi saman nahi.</p>
-        ) : (
+          <p className="muted">This is an old balance from before the software was used. It has no items.</p>
+        ) : purchase.items.length > 0 ? (
           <table>
             <thead>
               <tr>
@@ -146,6 +150,7 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
                 <th className="num">Qty</th>
                 <th className="num">Cost</th>
                 <th className="num">Total</th>
+                <th className="num">Returned</th>
               </tr>
             </thead>
             <tbody>
@@ -157,11 +162,12 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
                   <td className="num">{it.quantity}</td>
                   <td className="num">{money(it.unit_cost)}</td>
                   <td className="num">{money(it.line_total)}</td>
+                  <td className="num">{it.returned_qty > 0 ? it.returned_qty : '-'}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-        )}
+        ) : null}
 
         <div className="bill-summary">
           {Number(purchase.discount) > 0 && (
@@ -177,14 +183,21 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
             </>
           )}
 
+          {Number(purchase.returned_amount) > 0 && (
+            <div className="bs-row bs-sub">
+              <span>Returned to supplier</span>
+              <span>- {money(purchase.returned_amount)}</span>
+            </div>
+          )}
+
           <div className="bs-row">
-            <span>This bill</span>
+            <span>{opening ? 'Opening balance' : 'This bill'}</span>
             <span>{money(purchase.total)}</span>
           </div>
 
           {prev > 0 && (
             <div className="bs-row">
-              <span>Purana baaqi</span>
+              <span>Previous balance</span>
               <span>{money(prev)}</span>
             </div>
           )}
@@ -197,17 +210,17 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
           <div className="bs-divider" />
 
           <div className="bs-row bs-received">
-            <span>Paise diye</span>
+            <span>Paid</span>
             <span>- {money(paidAtPurchase)}</span>
           </div>
           {appliedOld > 0 && (
             <div className="bs-row bs-sub">
-              <span>Purane bills me lage</span>
+              <span>Applied to old bills</span>
               <span>{money(appliedOld)}</span>
             </div>
           )}
           <div className="bs-row bs-sub">
-            <span>Is bill me lage</span>
+            <span>Applied to this bill</span>
             <span>{money(appliedNew)}</span>
           </div>
 
@@ -273,7 +286,7 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
         {canPay && (
           <div className="due-row no-print">
             <label>
-              Payment ki tareekh (due date)
+              Due date
               <input type="date" value={dueInput} onChange={(e) => setDueInput(e.target.value)} />
             </label>
             <button
@@ -305,15 +318,32 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
           <button type="button" onClick={() => window.print()}>
             Print
           </button>
-          {!cancelled && !opening && (
+          {canReturn && (
+            <button type="button" className="secondary" onClick={() => setShowReturn(true)}>
+              Return items
+            </button>
+          )}
+          {!cancelled && (!opening || Number(purchase.amount_paid) === 0) && (
             <button className="danger" onClick={handleCancel}>
-              Cancel purchase
+              {opening ? 'Cancel opening balance' : 'Cancel purchase'}
             </button>
           )}
           <button className="secondary" onClick={onClose}>
             Close (Esc)
           </button>
         </div>
+
+        {showReturn && (
+          <PurchaseReturnModal
+            purchase={purchase}
+            onClose={() => setShowReturn(false)}
+            onDone={async () => {
+              setShowReturn(false);
+              await load();
+              onChanged();
+            }}
+          />
+        )}
       </div>
     </div>,
     document.body

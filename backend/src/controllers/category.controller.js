@@ -1,4 +1,5 @@
 import pool from '../db/index.js';
+import { isInvalidInputError } from '../utils/common.js';
 
 
 
@@ -8,7 +9,9 @@ export const getCategories = async (req, res) => {
     const result = await pool.query('SELECT * FROM categories ORDER BY id');
     res.json(result.rows);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
@@ -23,7 +26,9 @@ export const getCategoryById = async (req, res) => {
 
     res.json(result.rows[0]);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
@@ -46,10 +51,12 @@ export const createCategory = async (req, res) => {
 
     res.status(201).json(result.rows[0]);
   } catch (error) {
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
     if (error.code === '23505') {
       return res.status(409).json({ message: 'Category name already exists' });
     }
-    res.status(500).json({ message: error.message });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
@@ -74,10 +81,12 @@ export const updateCategory = async (req, res) => {
 
     res.json(result.rows[0]);
   } catch (error) {
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
     if (error.code === '23505') {
       return res.status(409).json({ message: 'Category name already exists' });
     }
-    res.status(500).json({ message: error.message });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
@@ -96,9 +105,11 @@ export const deleteCategory = async (req, res) => {
 
     res.json({ message: 'Category deleted' });
   } catch (error) {
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
     if (error.code === '23503') {
       return res.status(409).json({ message: 'Category has products and cannot be deleted' });
     }
-    res.status(500).json({ message: error.message });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   }
 };

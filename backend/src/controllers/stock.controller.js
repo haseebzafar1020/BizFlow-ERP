@@ -1,4 +1,5 @@
 import pool from '../db/index.js';
+import { isInvalidInputError } from '../utils/common.js';
 
 
 // Add stock. If the row exists, it adds to the old quantity.
@@ -36,10 +37,12 @@ export const addStock = async (req, res) => {
     res.status(201).json(result.rows[0]);
   } catch (error) {
     await client.query('ROLLBACK');
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
     if (error.code === '23503') {
       return res.status(400).json({ message: 'Product or warehouse does not exist' });
     }
-    res.status(500).json({ message: error.message });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   } finally {
     client.release();
   }
@@ -58,7 +61,9 @@ export const getAllStock = async (req, res) => {
     );
     res.json(result.rows);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
@@ -75,7 +80,9 @@ export const getStockByWarehouse = async (req, res) => {
     );
     res.json(result.rows);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
@@ -94,7 +101,9 @@ export const getStockByProduct = async (req, res) => {
     const total = result.rows.reduce((sum, row) => sum + row.quantity, 0);
     res.json({ total, warehouses: result.rows });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
@@ -160,10 +169,12 @@ export const adjustStock = async (req, res) => {
     });
   } catch (error) {
     await client.query('ROLLBACK');
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
     if (error.code === '23503') {
       return res.status(400).json({ message: 'Product or warehouse does not exist' });
     }
-    res.status(500).json({ message: error.message });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   } finally {
     client.release();
   }
@@ -257,10 +268,12 @@ export const transferStock = async (req, res) => {
     });
   } catch (error) {
     await client.query('ROLLBACK');
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
     if (error.code === '23503') {
       return res.status(400).json({ message: 'Product or store does not exist' });
     }
-    res.status(500).json({ message: error.message });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   } finally {
     client.release();
   }
@@ -290,6 +303,8 @@ export const getMovements = async (req, res) => {
 
     res.json(result.rows);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   }
 };

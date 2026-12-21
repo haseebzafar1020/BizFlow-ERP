@@ -1,4 +1,5 @@
 import pool from '../db/index.js';
+import { isInvalidInputError } from '../utils/common.js';
 
 const PRODUCT_SELECT = `
   SELECT p.id, p.name, p.sku, p.description, p.category_id,
@@ -17,7 +18,9 @@ export const getProducts = async (req, res) => {
 );
     res.json(result.rows);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
@@ -34,7 +37,9 @@ export const getProductById = async (req, res) => {
 
     res.json(result.rows[0]);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
@@ -51,7 +56,9 @@ export const getProductBySku = async (req, res) => {
 
     res.json(result.rows[0]);
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
@@ -105,13 +112,15 @@ export const createProduct = async (req, res) => {
     res.status(201).json(product.rows[0]);
   } catch (error) {
     await client.query('ROLLBACK');
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
     if (error.code === '23505') {
       return res.status(409).json({ message: 'SKU already exists' });
     }
     if (error.code === '23503') {
       return res.status(400).json({ message: 'Category or warehouse does not exist' });
     }
-    res.status(500).json({ message: error.message });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   } finally {
     client.release();
   }
@@ -149,13 +158,15 @@ export const updateProduct = async (req, res) => {
 
     res.json(result.rows[0]);
   } catch (error) {
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
     if (error.code === '23505') {
       return res.status(409).json({ message: 'SKU already exists' });
     }
     if (error.code === '23503') {
       return res.status(400).json({ message: 'Category does not exist' });
     }
-    res.status(500).json({ message: error.message });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   }
 };
 
@@ -176,6 +187,8 @@ export const deleteProduct = async (req, res) => {
 
     res.json({ message: 'Product deleted' });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
   }
 };

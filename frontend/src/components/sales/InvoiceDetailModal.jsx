@@ -9,6 +9,16 @@ import { PRINT_MODES, getPrintMode, setPrintMode, printBill } from '../../utils/
 const ymd = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
+const serialText = (it) =>
+  it.serials
+    .map((serial) => {
+      const returned = it.serial_rows?.find(
+        (row) => row.serial_no.toLowerCase() === serial.toLowerCase()
+      )?.returned;
+      return `${serial}${returned ? ' (returned)' : ''}`;
+    })
+    .join(', ');
+
 export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onChanged }) {
   const [invoice, setInvoice] = useState(null);
   const [amount, setAmount] = useState('');
@@ -66,8 +76,9 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
 
   const handleCancel = async () => {
     const paidNow = Number(invoice?.amount_paid || 0);
-    const msg =
-      paidNow > 0
+    const msg = opening
+      ? 'Cancel this opening balance?'
+      : paidNow > 0
         ? `Cancel this invoice? Stock will be returned and ${money(paidNow)} will be refunded (${method}).`
         : 'Cancel this invoice? Stock will be returned.';
     if (!window.confirm(msg)) return;
@@ -106,6 +117,7 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
   }
 
   const canPay = invoice.status !== 'cancelled' && Number(invoice.balance) > 0;
+  const opening = invoice.is_opening;
   const prev = Number(invoice.previous_balance || 0);
   const payable = Number(invoice.total) + prev;
   const receivedAtSale = Number(invoice.previous_paid || 0) + Number(invoice.amount_paid);
@@ -140,7 +152,8 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
           </div>
 
           <h2>
-            {invoice.invoice_no} <span className={`badge ${shownStatus}`}>{shownStatus}</span>
+            {opening ? 'Opening balance' : invoice.invoice_no}{' '}
+            <span className={`badge ${shownStatus}`}>{shownStatus}</span>
           </h2>
 
           <p className="muted">
@@ -156,49 +169,53 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
           )}
           {invoice.note && <p>Note: {invoice.note}</p>}
 
-          <table>
-            <thead>
-              <tr>
-                <th>Product</th>
-                <th>Qty</th>
-                <th>Price</th>
-                <th>Total</th>
-                <th>Returned</th>
-              </tr>
-            </thead>
-            <tbody>
-              {invoice.items.map((it) => {
-                const end = it.warranty_months > 0 ? warrantyEnd(it.warranty_months) : null;
-                const inWarranty = end && end >= new Date();
-                return (
-                  <tr key={it.id}>
-                    <td>
-                      {it.product_name} ({it.sku})
-                      {it.serials?.length > 0 && (
-                        <div className="item-note">S/N: {it.serials.join(', ')}</div>
-                      )}
-                      {end && (
-                        <div className="item-note">
-                          Warranty: {it.warranty_months} month, {end.toLocaleDateString()} tak{' '}
-                          <span className={inWarranty ? 'badge paid' : 'badge unpaid'}>
-                            {inWarranty ? 'chal rahi hai' : 'khatam'}
-                          </span>
-                        </div>
-                      )}
-                    </td>
-                    <td>{it.quantity}</td>
-                    <td>{money(it.unit_price)}</td>
-                    <td>{money(it.line_total)}</td>
-                    <td>{it.returned_qty > 0 ? it.returned_qty : '-'}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          {opening ? (
+            <p className="muted">Opening balance from before the software was used.</p>
+          ) : invoice.items.length > 0 ? (
+            <table>
+              <thead>
+                <tr>
+                  <th>Product</th>
+                  <th>Qty</th>
+                  <th>Price</th>
+                  <th>Total</th>
+                  <th>Returned</th>
+                </tr>
+              </thead>
+              <tbody>
+                {invoice.items.map((it) => {
+                  const end = it.warranty_months > 0 ? warrantyEnd(it.warranty_months) : null;
+                  const inWarranty = end && end >= new Date();
+                  return (
+                    <tr key={it.id}>
+                      <td>
+                        {it.product_name} ({it.sku})
+                        {it.serials?.length > 0 && (
+                          <div className="item-note">S/N: {serialText(it)}</div>
+                        )}
+                        {end && (
+                          <div className="item-note">
+                            Warranty: {it.warranty_months} month, {end.toLocaleDateString()} tak{' '}
+                            <span className={inWarranty ? 'badge paid' : 'badge unpaid'}>
+                              {inWarranty ? 'chal rahi hai' : 'khatam'}
+                            </span>
+                          </div>
+                        )}
+                      </td>
+                      <td>{it.quantity}</td>
+                      <td>{money(it.unit_price)}</td>
+                      <td>{money(it.line_total)}</td>
+                      <td>{it.returned_qty > 0 ? it.returned_qty : '-'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : null}
 
 <div className="bill-summary">
   <div className="bs-row">
-    <span>This bill</span>
+    <span>{opening ? 'Opening balance' : 'This bill'}</span>
     <span>{money(invoice.total)}</span>
   </div>
 
@@ -388,14 +405,14 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
             <button type="button" onClick={() => printBill(printMode)}>
               Print
             </button>
-            {!cancelled && (
+            {!cancelled && !opening && invoice.items.length > 0 && (
               <button type="button" className="secondary" onClick={() => setShowReturn(true)}>
                 Return items
               </button>
             )}
-            {!cancelled && (
+            {!cancelled && (!opening || Number(invoice.amount_paid) === 0) && (
               <button className="danger" onClick={handleCancel}>
-                Cancel invoice
+                {opening ? 'Cancel opening balance' : 'Cancel invoice'}
               </button>
             )}
             <button className="secondary" onClick={onClose}>
@@ -423,7 +440,7 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
         <div className="r-center">{SHOP.address}</div>
         <div className="r-center">Tel: {SHOP.phone}</div>
         <div className="r-line" />
-        <div>Bill: {invoice.invoice_no}</div>
+        <div>{opening ? 'Opening balance' : `Bill: ${invoice.invoice_no}`}</div>
         <div>Date: {new Date(invoice.created_at).toLocaleString()}</div>
         <div>Customer: {invoice.customer_name}</div>
         <div className="r-line" />
@@ -431,7 +448,7 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
         {invoice.items.map((it) => (
           <div key={it.id} className="r-item">
             <div>{it.product_name}</div>
-            {it.serials?.length > 0 && <div>S/N: {it.serials.join(', ')}</div>}
+            {it.serials?.length > 0 && <div>S/N: {serialText(it)}</div>}
             {it.warranty_months > 0 && (
               <div>
                 Warranty: {it.warranty_months} month ({warrantyEnd(it.warranty_months).toLocaleDateString()})

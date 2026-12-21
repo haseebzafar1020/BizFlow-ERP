@@ -205,7 +205,14 @@ export default function InvoicesTab() {
           )}
           {invoices.map((inv) => (
             <tr key={inv.id}>
-              <td>{inv.invoice_no}</td>
+              <td>
+                {inv.invoice_no}
+                {inv.is_opening && (
+                  <div className="badge opening" style={{ width: 'fit-content', marginTop: 4 }}>
+                    Opening balance
+                  </div>
+                )}
+              </td>
               <td>{new Date(inv.created_at).toLocaleString()}</td>
               <td>{inv.customer_name}</td>
               <td>{inv.warehouse_name}</td>

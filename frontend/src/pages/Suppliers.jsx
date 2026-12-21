@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react';
 import api from '../api/client';
 import { money } from '../utils/money';
 import SupplierModal from '../components/suppliers/SupplierModal';
+import OpeningBalanceModal from '../components/OpeningBalanceModal';
 
 export default function Suppliers() {
   const [rows, setRows] = useState([]);
   const [search, setSearch] = useState('');
   const [modal, setModal] = useState(null); // null, 'new' or a supplier
   const [error, setError] = useState('');
+  const [openingSupplier, setOpeningSupplier] = useState(null);
 
   const load = async () => {
     try {
@@ -69,13 +71,14 @@ export default function Suppliers() {
             <th>Phone</th>
             <th>Address</th>
             <th className="num">Baaqi (hum ne dena)</th>
+            <th>Opening balance</th>
             <th></th>
           </tr>
         </thead>
         <tbody>
           {rows.length === 0 && (
             <tr>
-              <td colSpan="5">No suppliers</td>
+              <td colSpan="6">No suppliers</td>
             </tr>
           )}
           {rows.map((s) => (
@@ -84,6 +87,11 @@ export default function Suppliers() {
               <td>{s.phone || '-'}</td>
               <td>{s.address || '-'}</td>
               <td className="num">{money(s.due)}</td>
+              <td>
+                <button className="secondary small" onClick={() => setOpeningSupplier(s)}>
+                  Opening balance
+                </button>
+              </td>
               <td>
                 <button className="secondary" onClick={() => setModal(s)}>
                   Edit
@@ -105,6 +113,15 @@ export default function Suppliers() {
             setModal(null);
             load();
           }}
+        />
+      )}
+      {openingSupplier && (
+        <OpeningBalanceModal
+          name={openingSupplier.name}
+          balanceUrl={`/purchases/supplier/${openingSupplier.id}/balance`}
+          createUrl={`/suppliers/${openingSupplier.id}/opening-balance`}
+          onClose={() => setOpeningSupplier(null)}
+          onSaved={load}
         />
       )}
     </div>
