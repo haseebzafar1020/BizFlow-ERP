@@ -12,6 +12,10 @@ node_modules/
 dist/
 build/
 
+# Database backups
+backups/
+*.dump
+
 # Logs
 *.log
 

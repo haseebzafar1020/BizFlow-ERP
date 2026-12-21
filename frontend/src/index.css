@@ -313,6 +313,15 @@ li button:first-of-type {
   border-left: 4px solid transparent;
 }
 
+.nav-group-heading {
+  margin: 18px 20px 6px;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .nav-item:hover {
   background: #eef3f8;
 }

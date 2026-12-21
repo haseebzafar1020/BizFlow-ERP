@@ -11,6 +11,8 @@
   "type": "module",
   "main": "main.js",
   "scripts": {
+    "start": "node src/main.js",
+    "backup": "node scripts/backup.js",
     "dev": "nodemon src/main.js"
   },
   "dependencies": {
