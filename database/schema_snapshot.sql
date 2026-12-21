@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict aRyZDkc1FrHVLw2WYwFh8sBOtc3lujLpxZhj4RmC10wsk3e0ykMFTl33jIDZ5ko
+\restrict L4mdPTtt8e7fzgeTmB1gOk1zFxIifts3rnecVKaoQbHCNfguA3xXfYZQ5OHHtBi
 
 -- Dumped from database version 19.0
 -- Dumped by pg_dump version 19.0
@@ -151,7 +151,8 @@ CREATE TABLE public.invoice_item_serials (
     id integer NOT NULL,
     invoice_item_id integer NOT NULL,
     product_id integer NOT NULL,
-    serial_no character varying(60) NOT NULL
+    serial_no character varying(60) NOT NULL,
+    returned_at timestamp without time zone
 );
 
 
@@ -239,6 +240,20 @@ CREATE SEQUENCE public.invoice_no_seq
 ALTER SEQUENCE public.invoice_no_seq OWNER TO postgres;
 
 --
+-- Name: invoice_opening_no_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+CREATE SEQUENCE public.invoice_opening_no_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.invoice_opening_no_seq OWNER TO postgres;
+
+--
 -- Name: invoices; Type: TABLE; Schema: public; Owner: postgres
 --
 
@@ -259,6 +274,7 @@ CREATE TABLE public.invoices (
     discount numeric(12,2) DEFAULT 0 NOT NULL,
     returned_amount numeric(12,2) DEFAULT 0 NOT NULL,
     due_date date,
+    is_opening boolean DEFAULT false NOT NULL,
     CONSTRAINT invoices_amount_paid_check CHECK ((amount_paid >= (0)::numeric)),
     CONSTRAINT invoices_discount_check CHECK ((discount >= (0)::numeric)),
     CONSTRAINT invoices_previous_balance_check CHECK ((previous_balance >= (0)::numeric)),
@@ -438,6 +454,20 @@ CREATE SEQUENCE public.purchase_no_seq
 ALTER SEQUENCE public.purchase_no_seq OWNER TO postgres;
 
 --
+-- Name: purchase_opening_no_seq; Type: SEQUENCE; Schema: public; Owner: postgres
+--
+
+CREATE SEQUENCE public.purchase_opening_no_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE public.purchase_opening_no_seq OWNER TO postgres;
+
+--
 -- Name: purchase_return_items; Type: TABLE; Schema: public; Owner: postgres
 --
 
@@ -559,6 +589,7 @@ CREATE TABLE public.purchases (
     created_at timestamp without time zone DEFAULT now() NOT NULL,
     updated_at timestamp without time zone DEFAULT now() NOT NULL,
     returned_amount numeric(12,2) DEFAULT 0 NOT NULL,
+    is_opening boolean DEFAULT false NOT NULL,
     CONSTRAINT purchases_amount_paid_check CHECK ((amount_paid >= (0)::numeric)),
     CONSTRAINT purchases_check CHECK ((((kind)::text = 'opening'::text) OR (warehouse_id IS NOT NULL))),
     CONSTRAINT purchases_discount_check CHECK ((discount >= (0)::numeric)),
@@ -1043,6 +1074,22 @@ ALTER TABLE ONLY public.categories
 
 
 --
+-- Name: invoices chk_invoices_paid_le_total; Type: CHECK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.invoices
+    ADD CONSTRAINT chk_invoices_paid_le_total CHECK ((amount_paid <= total)) NOT VALID;
+
+
+--
+-- Name: purchases chk_purchases_paid_le_total; Type: CHECK CONSTRAINT; Schema: public; Owner: postgres
+--
+
+ALTER TABLE public.purchases
+    ADD CONSTRAINT chk_purchases_paid_le_total CHECK ((amount_paid <= total)) NOT VALID;
+
+
+--
 -- Name: customers customers_pkey; Type: CONSTRAINT; Schema: public; Owner: postgres
 --
 
@@ -1276,6 +1323,13 @@ CREATE INDEX idx_invoices_due ON public.invoices USING btree (due_date);
 
 
 --
+-- Name: idx_invoices_opening; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX idx_invoices_opening ON public.invoices USING btree (customer_id, created_at) WHERE (is_opening = true);
+
+
+--
 -- Name: idx_invoices_status; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -1346,6 +1400,13 @@ CREATE INDEX idx_purchases_due ON public.purchases USING btree (due_date);
 
 
 --
+-- Name: idx_purchases_opening; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX idx_purchases_opening ON public.purchases USING btree (supplier_id, created_at) WHERE (is_opening = true);
+
+
+--
 -- Name: idx_purchases_status; Type: INDEX; Schema: public; Owner: postgres
 --
 
@@ -1378,6 +1439,13 @@ CREATE INDEX idx_returns_invoice ON public.sales_returns USING btree (invoice_id
 --
 
 CREATE INDEX idx_serials_item ON public.invoice_item_serials USING btree (invoice_item_id);
+
+
+--
+-- Name: idx_serials_live; Type: INDEX; Schema: public; Owner: postgres
+--
+
+CREATE INDEX idx_serials_live ON public.invoice_item_serials USING btree (lower((serial_no)::text)) WHERE (returned_at IS NULL);
 
 
 --
@@ -1747,6 +1815,13 @@ GRANT ALL ON SEQUENCE public.invoice_no_seq TO erp_user;
 
 
 --
+-- Name: SEQUENCE invoice_opening_no_seq; Type: ACL; Schema: public; Owner: postgres
+--
+
+GRANT ALL ON SEQUENCE public.invoice_opening_no_seq TO erp_user;
+
+
+--
 -- Name: TABLE invoices; Type: ACL; Schema: public; Owner: postgres
 --
 
@@ -1807,6 +1882,13 @@ GRANT ALL ON SEQUENCE public.purchase_items_id_seq TO erp_user;
 --
 
 GRANT ALL ON SEQUENCE public.purchase_no_seq TO erp_user;
+
+
+--
+-- Name: SEQUENCE purchase_opening_no_seq; Type: ACL; Schema: public; Owner: postgres
+--
+
+GRANT ALL ON SEQUENCE public.purchase_opening_no_seq TO erp_user;
 
 
 --
@@ -1981,5 +2063,5 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES 
 -- PostgreSQL database dump complete
 --
 
-\unrestrict aRyZDkc1FrHVLw2WYwFh8sBOtc3lujLpxZhj4RmC10wsk3e0ykMFTl33jIDZ5ko
+\unrestrict L4mdPTtt8e7fzgeTmB1gOk1zFxIifts3rnecVKaoQbHCNfguA3xXfYZQ5OHHtBi
 
