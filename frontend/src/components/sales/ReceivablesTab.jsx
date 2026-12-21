@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import api from '../../api/client';
 import { money } from './InvoicesTab';
 import PrintPortal from './PrintPortal';
+import ReceivePaymentModal from './ReceivePaymentModal';
 
 const daysSince = (d) => Math.max(Math.floor((Date.now() - new Date(d).getTime()) / 86400000), 0);
 
@@ -9,6 +10,7 @@ export default function ReceivablesTab({ onOpenLedger }) {
   const [search, setSearch] = useState('');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [paymentCustomer, setPaymentCustomer] = useState(null);
 
   const load = async () => {
     try {
@@ -66,6 +68,11 @@ export default function ReceivablesTab({ onOpenLedger }) {
               <td className="num">{daysSince(r.oldest)}</td>
               {withButton && (
                 <td>
+                  {!/walk[\s-]*in/i.test(r.name || '') && (
+                    <button className="secondary" onClick={() => setPaymentCustomer(r)}>
+                      Receive payment
+                    </button>
+                  )}
                   <button className="secondary" onClick={() => onOpenLedger(r.id)}>
                     Ledger
                   </button>
@@ -123,6 +130,14 @@ export default function ReceivablesTab({ onOpenLedger }) {
         <PrintPortal title={`Receivables (${new Date().toLocaleDateString()})`}>
           {table(false)}
         </PrintPortal>
+      )}
+      {paymentCustomer && (
+        <ReceivePaymentModal
+          customerId={paymentCustomer.id}
+          customerName={paymentCustomer.name}
+          onClose={() => setPaymentCustomer(null)}
+          onSaved={load}
+        />
       )}
     </div>
   );

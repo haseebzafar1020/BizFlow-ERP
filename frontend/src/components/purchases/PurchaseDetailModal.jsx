@@ -51,8 +51,9 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
 
   const handleCancel = async () => {
     const paidNow = Number(purchase?.amount_paid || 0);
-    const msg =
-      paidNow > 0
+    const msg = opening
+      ? 'Cancel this opening balance?'
+      : paidNow > 0
         ? `Cancel this purchase? Stock will go down again and ${money(paidNow)} will come back from the supplier (${method}).`
         : 'Cancel this purchase? Stock will go down again.';
     if (!window.confirm(msg)) return;
@@ -90,7 +91,7 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
     );
   }
 
-  const opening = purchase.kind === 'opening';
+  const opening = purchase.is_opening || purchase.kind === 'opening';
   const cancelled = purchase.status === 'cancelled';
   const canPay = !cancelled && Number(purchase.balance) > 0;
   const canReturn =
@@ -114,9 +115,8 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
         </div>
 
         <h2>
-          {purchase.purchase_no} <span className={`badge ${opening ? 'opening' : purchase.status}`}>
-            {opening ? 'opening' : purchase.status}
-          </span>
+          {purchase.purchase_no} <span className={`badge ${purchase.status}`}>{purchase.status}</span>
+          {opening && <span className="badge opening">opening</span>}
         </h2>
 
         <p className="muted">
@@ -142,7 +142,7 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
 
         {opening ? (
           <p className="muted">This is an old balance from before the software was used. It has no items.</p>
-        ) : (
+        ) : purchase.items.length > 0 ? (
           <table>
             <thead>
               <tr>
@@ -167,7 +167,7 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
               ))}
             </tbody>
           </table>
-        )}
+        ) : null}
 
         <div className="bill-summary">
           {Number(purchase.discount) > 0 && (
@@ -191,7 +191,7 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
           )}
 
           <div className="bs-row">
-            <span>This bill</span>
+            <span>{opening ? 'Opening balance' : 'This bill'}</span>
             <span>{money(purchase.total)}</span>
           </div>
 
@@ -323,9 +323,9 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
               Return items
             </button>
           )}
-          {!cancelled && !opening && (
+          {!cancelled && (!opening || Number(purchase.amount_paid) === 0) && (
             <button className="danger" onClick={handleCancel}>
-              Cancel purchase
+              {opening ? 'Cancel opening balance' : 'Cancel purchase'}
             </button>
           )}
           <button className="secondary" onClick={onClose}>

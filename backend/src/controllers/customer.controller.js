@@ -1,5 +1,11 @@
 import pool from '../db/index.js';
-import { handleError } from '../utils/common.js';
+import {
+  HttpError,
+  handleError,
+  isDate,
+  isPositiveMoneyAmount,
+  round2,
+} from '../utils/common.js';
 
 // GET /api/customers?search=ali
 export const getCustomers = async (req, res) => {
@@ -49,6 +55,66 @@ export const createCustomer = async (req, res) => {
     res.status(201).json(result.rows[0]);
   } catch (err) {
     handleError(res, err);
+  }
+};
+
+export const createCustomerOpeningBalance = async (req, res) => {
+  const rawAmount = req.body?.amount;
+  const rawDate = req.body?.as_of_date;
+  const note = String(req.body?.note || '').trim() || null;
+  if (!isPositiveMoneyAmount(rawAmount)) {
+    return res.status(400).json({ error: 'amount must be above 0 with at most 2 decimal places' });
+  }
+  if (rawDate != null && rawDate !== '' && !isDate(rawDate)) {
+    return res.status(400).json({ error: 'as_of_date must be a valid YYYY-MM-DD date' });
+  }
+
+  const amount = round2(Number(rawAmount));
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const customer = await client.query(
+      'SELECT id, is_walkin FROM customers WHERE id = $1 AND is_active = true FOR UPDATE',
+      [req.params.id]
+    );
+    if (customer.rowCount === 0) throw new HttpError(404, 'Customer not found');
+    if (customer.rows[0].is_walkin) {
+      throw new HttpError(409, 'Opening balance cannot be added to the walk-in customer');
+    }
+
+    const todayResult = await client.query('SELECT CURRENT_DATE::text AS today');
+    const asOfDate = rawDate || todayResult.rows[0].today;
+    if (asOfDate > todayResult.rows[0].today) {
+      throw new HttpError(400, 'as_of_date cannot be in the future');
+    }
+
+    const warehouse = await client.query(
+      'SELECT id FROM warehouses WHERE is_active = true ORDER BY id LIMIT 1'
+    );
+    if (warehouse.rowCount === 0) {
+      throw new HttpError(409, 'An active warehouse is required to add an opening balance');
+    }
+
+    const number = await client.query(
+      `SELECT 'OB-' || LPAD(nextval('invoice_opening_no_seq')::text, 6, '0') AS invoice_no`
+    );
+    const invoice = await client.query(
+      `INSERT INTO invoices
+         (invoice_no, customer_id, warehouse_id, subtotal, discount, total, amount_paid,
+          status, due_date, note, created_at, is_opening)
+       VALUES ($1, $2, $3, $4, 0, $4, 0, 'unpaid', NULL, $5, $6::date::timestamp, true)
+       RETURNING *`,
+      [number.rows[0].invoice_no, req.params.id, warehouse.rows[0].id, amount, note, asOfDate]
+    );
+
+    await client.query('COMMIT');
+    res.status(201).json(invoice.rows[0]);
+  } catch (err) {
+    await client.query('ROLLBACK');
+    handleError(res, err);
+  } finally {
+    client.release();
   }
 };
 

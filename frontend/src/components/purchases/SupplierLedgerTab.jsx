@@ -138,7 +138,11 @@ export default function SupplierLedgerTab({ initialSupplierId }) {
               <tr key={b.id}>
                 <td>{b.purchase_no}</td>
                 <td>{b.purchase_date}</td>
-                <td>{b.kind === 'opening' ? 'Opening balance' : b.supplier_bill_no || '-'}</td>
+                <td>
+                  {b.is_opening || b.kind === 'opening'
+                    ? 'Opening balance'
+                    : b.supplier_bill_no || '-'}
+                </td>
                 <td className="num">{money(b.total)}</td>
                 <td className="num">{money(b.amount_paid)}</td>
                 <td className="num">{money(b.balance)}</td>

@@ -63,8 +63,10 @@ export async function getCustomerLedger(req, res) {
 
     const rowsRes = await pool.query(
       `WITH ledger AS (
-         SELECT i.created_at AS date, i.id AS ref_id, 'bill' AS kind,
-                i.invoice_no AS detail, i.total AS debit, 0 AS credit
+         SELECT i.created_at AS date, i.id AS ref_id,
+                CASE WHEN i.is_opening THEN 'opening' ELSE 'bill' END AS kind,
+                CASE WHEN i.is_opening THEN 'Opening balance' ELSE i.invoice_no END AS detail,
+                i.total AS debit, 0 AS credit
          FROM invoices i
          WHERE i.customer_id = $1 AND i.status <> 'cancelled'
          UNION ALL
@@ -124,11 +126,13 @@ export async function getCustomerLedger(req, res) {
         balance: round2(Number(row.balance)),
       }));
 
-    const totalSale = round2(rows.reduce((s, r) => s + r.debit, 0));
+    const totalSale = round2(
+      rows.reduce((s, r) => s + (r.kind === 'opening' ? 0 : r.debit), 0)
+    );
     const totalPaid = round2(rows.reduce((s, r) => s + r.credit, 0));
 
     const open = await pool.query(
-      `SELECT id, invoice_no, created_at, total, amount_paid,
+      `SELECT id, invoice_no, is_opening, created_at, total, amount_paid,
               (total - amount_paid) AS balance, status
        FROM invoices
        WHERE customer_id = $1 AND status IN ('unpaid', 'partial')
@@ -181,7 +185,7 @@ export async function receiveCustomerPayment(req, res) {
       `SELECT id, invoice_no, total, amount_paid
        FROM invoices
        WHERE customer_id = $1 AND status IN ('unpaid', 'partial')
-       ORDER BY id
+       ORDER BY created_at, id
        FOR UPDATE`,
       [customerId]
     );
@@ -404,7 +408,7 @@ export async function createInvoice(req, res) {
             `SELECT id, invoice_no, total, amount_paid
              FROM invoices
              WHERE customer_id = $1 AND status IN ('unpaid', 'partial')
-             ORDER BY id
+             ORDER BY created_at, id
              FOR UPDATE`,
             [customer_id]
           )
@@ -564,8 +568,12 @@ export async function getInvoices(req, res) {
 
     const sums = await pool.query(
       `SELECT COUNT(*)::int AS count,
-              COALESCE(SUM(i.total) FILTER (WHERE i.status <> 'cancelled'), 0) AS sum_total,
-              COALESCE(SUM(i.amount_paid) FILTER (WHERE i.status <> 'cancelled'), 0) AS sum_paid
+              COALESCE(SUM(i.total) FILTER (
+                WHERE i.status <> 'cancelled' AND NOT i.is_opening
+              ), 0) AS sum_total,
+              COALESCE(SUM(i.amount_paid) FILTER (
+                WHERE i.status <> 'cancelled' AND NOT i.is_opening
+              ), 0) AS sum_paid
        FROM invoices i
        JOIN customers c ON c.id = i.customer_id
        ${where}`,
@@ -743,6 +751,18 @@ export async function cancelInvoice(req, res) {
     if (invoice.status === 'cancelled') {
       throw new HttpError(409, 'Invoice is already cancelled');
     }
+    if (invoice.is_opening) {
+      if (Number(invoice.amount_paid) > 0) {
+        throw new HttpError(409, 'Payments were already received on this opening balance');
+      }
+      const updated = await client.query(
+        `UPDATE invoices SET status = 'cancelled', updated_at = NOW()
+         WHERE id = $1 RETURNING *`,
+        [id]
+      );
+      await client.query('COMMIT');
+      return res.json({ ...updated.rows[0], refunded: 0 });
+    }
 
     // Only the quantity that was not already returned goes back to stock
     const items = await client.query(
@@ -832,6 +852,9 @@ export async function createReturn(req, res) {
     const inv = await client.query('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [id]);
     if (inv.rowCount === 0) throw new HttpError(404, 'Invoice not found');
     const invoice = inv.rows[0];
+    if (invoice.is_opening) {
+      throw new HttpError(409, 'An opening balance has no items to return');
+    }
     if (invoice.status === 'cancelled') {
       throw new HttpError(409, 'Cancelled invoice cannot take a return');
     }

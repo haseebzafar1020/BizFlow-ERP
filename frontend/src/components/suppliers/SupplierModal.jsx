@@ -76,7 +76,7 @@ export default function SupplierModal({ supplier, onClose, onSaved }) {
           </label>
           {!editing && (
             <label>
-              Purana baaqi jo hum ne dena hai (opening balance, optional)
+              Opening balance (optional)
               <input
                 type="number"
                 min="0"

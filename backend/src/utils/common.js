@@ -7,6 +7,16 @@ export class HttpError extends Error {
 
 export const round2 = (n) => Math.round(Number(n) * 100) / 100;
 
+export const isPositiveMoneyAmount = (value) => {
+  const text =
+    typeof value === 'string'
+      ? value.trim()
+      : typeof value === 'number' && Number.isFinite(value)
+        ? String(value)
+        : '';
+  return /^\d+(?:\.\d{1,2})?$/.test(text) && Number(text) > 0;
+};
+
 export const computeStatus = (total, paid) =>
   paid >= total ? 'paid' : paid > 0 ? 'partial' : 'unpaid';
 

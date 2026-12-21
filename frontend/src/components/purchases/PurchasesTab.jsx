@@ -195,7 +195,11 @@ export default function PurchasesTab() {
               <td>{p.purchase_no}</td>
               <td>{p.purchase_date}</td>
               <td>{p.supplier_name}</td>
-              <td>{p.kind === 'opening' ? 'Opening balance' : p.supplier_bill_no || '-'}</td>
+              <td>
+                {p.is_opening || p.kind === 'opening'
+                  ? 'Opening balance'
+                  : p.supplier_bill_no || '-'}
+              </td>
               <td>{p.warehouse_name || '-'}</td>
               <td className="num">{money(p.total)}</td>
               <td className="num">{money(p.amount_paid)}</td>
@@ -206,7 +210,7 @@ export default function PurchasesTab() {
               </td>
               <td>
                 <span className={`badge ${p.status}`}>{p.status}</span>
-                {p.kind === 'opening' && (
+                {(p.is_opening || p.kind === 'opening') && (
                   <span className="badge opening" style={{ marginLeft: 6 }}>
                     opening
                   </span>

@@ -24,7 +24,8 @@ async function periodStats(from, to) {
     `SELECT COALESCE(SUM(total), 0) AS sales,
             COUNT(*) FILTER (WHERE total > 0)::int AS bills
      FROM invoices
-     WHERE status <> 'cancelled' AND created_at::date BETWEEN $1::date AND $2::date`,
+     WHERE status <> 'cancelled' AND NOT is_opening
+       AND created_at::date BETWEEN $1::date AND $2::date`,
     p
   );
 
@@ -37,7 +38,8 @@ async function periodStats(from, to) {
        FROM sales_return_items
        GROUP BY invoice_item_id
      ) r ON r.invoice_item_id = ii.id
-     WHERE i.status <> 'cancelled' AND i.created_at::date BETWEEN $1::date AND $2::date`,
+     WHERE i.status <> 'cancelled' AND NOT i.is_opening
+       AND i.created_at::date BETWEEN $1::date AND $2::date`,
     p
   );
 
@@ -65,7 +67,7 @@ async function periodStats(from, to) {
   const pur = await pool.query(
     `SELECT COALESCE(SUM(total), 0) AS purchases
      FROM purchases
-     WHERE kind = 'purchase' AND status <> 'cancelled'
+     WHERE kind = 'purchase' AND status <> 'cancelled' AND NOT is_opening
        AND purchase_date BETWEEN $1::date AND $2::date`,
     p
   );
@@ -152,7 +154,8 @@ export async function getDashboard(req, res) {
        )
        SELECT to_char(d.day, 'YYYY-MM-DD') AS date,
               COALESCE((SELECT SUM(total) FROM invoices
-                        WHERE status <> 'cancelled' AND created_at::date = d.day), 0) AS sales,
+                        WHERE status <> 'cancelled' AND NOT is_opening
+                          AND created_at::date = d.day), 0) AS sales,
               COALESCE((SELECT SUM(amount) FROM expenses
                         WHERE status = 'active' AND expense_date = d.day), 0) AS expenses
        FROM d
@@ -236,7 +239,8 @@ export async function getProfit(req, res) {
          FROM sales_return_items
          GROUP BY invoice_item_id
        ) r ON r.invoice_item_id = ii.id
-       WHERE i.status <> 'cancelled' AND i.created_at::date BETWEEN $1::date AND $2::date
+       WHERE i.status <> 'cancelled' AND NOT i.is_opening
+         AND i.created_at::date BETWEEN $1::date AND $2::date
        GROUP BY p.id
        HAVING SUM(ii.quantity - COALESCE(r.q, 0)) > 0
        ORDER BY profit DESC

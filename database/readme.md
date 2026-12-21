@@ -27,6 +27,13 @@ Local PostgreSQL. No Docker.
 | `012_sales_returns.sql` | `sales_returns`, `sales_return_items`, `invoices.returned_amount`, refund as negative payment |
 | `013_walkin_customer.sql` | `customers.is_walkin` and the Walk-in customer |
 | `014_serials_warranty_due.sql` | `invoice_item_serials`, `invoice_items.warranty_months`, `invoices.due_date` |
+| `015_create_suppliers.sql` | `suppliers` |
+| `016_create_purchases.sql` | `purchases`, `purchase_items`, `supplier_payments` |
+| `017_purchase_returns.sql` | Purchase return tables and return tracking |
+| `018_create_expenses.sql` | `expenses` |
+| `019_serial_returned.sql` | Tracks returned serial numbers |
+| `020_paid_not_more_than_total.sql` | Limits paid amounts to invoice or purchase totals |
+| `021_opening_balance.sql` | Adds customer and supplier opening-balance rows |
 
 Rule: a migration that already ran is never edited. A new change is a new numbered file. Run the new migration before using the new code.
 
@@ -38,7 +45,8 @@ Export the real database schema with:
 pg_dump -U erp_user -h localhost -d erp_db -s -f database/schema_snapshot.sql
 ```
 
-New computer: run `schema_snapshot.sql` instead of 001-018.
+New computer: run `schema_snapshot.sql` instead of 001-018, then apply any newer
+migrations that are not in the snapshot.
 
 ## How to run a file in pgAdmin
 
@@ -63,10 +71,12 @@ GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO erp_user;
 | `stock` | product_id, warehouse_id, quantity (>= 0). Unique on (product_id, warehouse_id) |
 | `stock_movements` | product_id, warehouse_id, quantity_change, type, reason, created_at |
 | `customers` | id, name, phone, email, address, is_active, **is_walkin** (only one row can be true) |
-| `invoices` | invoice_no (auto), customer_id, warehouse_id, subtotal, discount, total, amount_paid, status, previous_balance, previous_paid, returned_amount, due_date, note |
+| `suppliers` | id, name, phone, email, address, opening_balance, is_active |
+| `invoices` | invoice_no (auto), customer_id, warehouse_id, subtotal, discount, total, amount_paid, status, is_opening, previous_balance, previous_paid, returned_amount, due_date, note |
 | `invoice_items` | invoice_id, product_id, quantity, unit_price, line_total, cost_price, warranty_months |
-| `invoice_item_serials` | invoice_item_id, product_id, serial_no |
+| `invoice_item_serials` | invoice_item_id, product_id, serial_no, returned_at |
 | `payments` | customer_id, invoice_id, amount (negative = refund), method, note |
+| `purchases` | purchase_no, supplier_id, total, amount_paid, status, kind, is_opening |
 | `sales_returns` | return_no (auto), invoice_id, total, refund_amount |
 | `sales_return_items` | return_id, invoice_item_id, quantity, unit_price, line_total |
 

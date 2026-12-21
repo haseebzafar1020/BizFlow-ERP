@@ -44,7 +44,7 @@ export async function createPurchaseReturn(req, res) {
     if (r.rowCount === 0) throw new HttpError(404, 'Purchase not found');
     const pur = r.rows[0];
 
-    if (pur.kind === 'opening') {
+    if (pur.is_opening || pur.kind === 'opening') {
       throw new HttpError(409, 'An opening balance has no items to return');
     }
     if (pur.status === 'cancelled') {

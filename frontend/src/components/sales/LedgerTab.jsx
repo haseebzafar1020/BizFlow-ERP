@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import api from '../../api/client';
 import { money } from './InvoicesTab'; // behtar: utils/money.js mein shift kar dein
 import { SHOP } from '../../config/shop';
+import ReceivePaymentModal from './ReceivePaymentModal';
 
 const fmtDate = (d) => new Date(d).toLocaleDateString('en-GB');
 
@@ -88,7 +89,7 @@ function LedgerSheet({ data, from, to }) {
           <tbody>
             {openBills.map((b) => (
               <tr key={b.id}>
-                <td>{b.invoice_no}</td>
+                <td>{b.is_opening ? 'Opening balance' : b.invoice_no}</td>
                 <td>{fmtDate(b.created_at)}</td>
                 <td className="num">{money(b.total)}</td>
                 <td className="num">{money(b.amount_paid)}</td>
@@ -111,6 +112,7 @@ export default function LedgerTab({ initialCustomerId }) {
   const [error, setError] = useState('');
   // "Show" dabane par dobara load karne ke liye
   const [reloadKey, setReloadKey] = useState(0);
+  const [paymentCustomer, setPaymentCustomer] = useState(null);
 
   // Customers list
   useEffect(() => {
@@ -163,6 +165,9 @@ export default function LedgerTab({ initialCustomerId }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customerId, reloadKey]);
 
+  const selectedCustomer = customers.find((customer) => String(customer.id) === String(customerId));
+  const isWalkin = selectedCustomer?.is_walkin || /walk[\s-]*in/i.test(selectedCustomer?.name || '');
+
   return (
     <div>
       <div className="page-header no-print">
@@ -186,6 +191,11 @@ export default function LedgerTab({ initialCustomerId }) {
             </option>
           ))}
         </select>
+        {selectedCustomer && !isWalkin && (
+          <button type="button" onClick={() => setPaymentCustomer(selectedCustomer)}>
+            Receive payment
+          </button>
+        )}
         <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
         <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         <button type="submit">Show</button>
@@ -213,6 +223,14 @@ export default function LedgerTab({ initialCustomerId }) {
           </div>,
           document.body
         )}
+      {paymentCustomer && (
+        <ReceivePaymentModal
+          customerId={paymentCustomer.id}
+          customerName={paymentCustomer.name}
+          onClose={() => setPaymentCustomer(null)}
+          onSaved={() => setReloadKey((key) => key + 1)}
+        />
+      )}
     </div>
   );
 }
