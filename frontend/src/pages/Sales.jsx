@@ -1,3 +1,5 @@
+// This page switches between invoices, customer ledger, receivables, and daily close.
+// A ledger customer can come from the URL; each child tab loads its own API data.
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import InvoicesTab from '../components/sales/InvoicesTab';
@@ -12,6 +14,7 @@ const TABS = [
   { id: 'daily', label: 'Daily closing' },
 ];
 
+// Render the selected sales view and pass customer selection to the ledger tab.
 export default function Sales() {
   const [params] = useSearchParams();
   const ledgerParam = params.get('ledger');

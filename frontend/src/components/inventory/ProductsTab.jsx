@@ -1,3 +1,6 @@
+// This component lists products and manages product details and opening stock.
+// It calls product, category, and warehouse APIs; `products`, forms, and `error`
+// hold the table, dropdowns, and popup state.
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
 
@@ -11,6 +14,7 @@ const emptyForm = {
   quantity: '',
 };
 
+// Show current products and an add popup or inline editor for the selected row.
 export default function ProductsTab() {
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -25,6 +29,7 @@ export default function ProductsTab() {
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState({});
 
+  // GET /products refreshes rows after a product is added, edited, or hidden.
   const loadProducts = async () => {
     try {
       const res = await api.get('/products');
@@ -34,6 +39,7 @@ export default function ProductsTab() {
     }
   };
 
+  // Load valid categories and warehouses for the product form.
   const loadDropdowns = async () => {
     try {
       const [catRes, storeRes] = await Promise.all([
@@ -64,6 +70,7 @@ export default function ProductsTab() {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
 
+  // POST product details and optional opening quantity to the selected warehouse.
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -116,6 +123,7 @@ export default function ProductsTab() {
     setEditForm({ ...editForm, [e.target.name]: e.target.value });
   };
 
+  // PUT replacement product details; editing does not change stock quantity.
   const saveEdit = async (id) => {
     setError('');
     try {
@@ -135,6 +143,7 @@ export default function ProductsTab() {
   };
 
   // ---------- Delete ----------
+  // Confirm before DELETE /products/:id; the backend hides the product from active lists.
   const handleDelete = async (p) => {
     if (!window.confirm(`Delete product "${p.name}"?`)) return;
 
@@ -148,6 +157,7 @@ export default function ProductsTab() {
   };
 
   useEffect(() => {
+    // Load the table and both dropdowns when this tab first appears.
     loadProducts();
     loadDropdowns();
   }, []);
@@ -247,7 +257,7 @@ export default function ProductsTab() {
         </tbody>
       </table>
 
-      {/* ---------- Add Product popup ---------- */}
+      {/* This popup adds the product and optional opening stock in one request. */}
       {showForm && (
         <div className="modal-backdrop" onClick={closeForm}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>

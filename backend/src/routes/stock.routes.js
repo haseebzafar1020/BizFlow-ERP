@@ -15,19 +15,19 @@ import {
 
 const router = Router();
 
-// Return active product quantities across all active stores.
+// Return active product quantities across all active warehouses.
 router.get('/', getAllStock);
-// Read product, store, quantity, and optional reason; add stock and record history.
+// Read product, warehouse, quantity, and optional reason; add stock and record history.
 router.post('/', addStock);
 // Read warehouse id from the URL and return its product quantities.
 router.get('/warehouse/:warehouseId', getStockByWarehouse);
-// Read product id from the URL and return quantities at each store.
+// Read product id from the URL and return quantities at each warehouse.
 router.get('/product/:productId', getStockByProduct);
 // Read exact count and reason from the body; save the adjustment and its history.
 router.post('/adjust', adjustStock);
-// Read product, source, destination, and quantity; move stock between stores.
+// Read product, source, destination, and quantity; move stock between warehouses.
 router.post('/transfer', transferStock);
-// Read optional product/store filters and return recent stock changes.
+// Read optional product/warehouse filters and return recent stock changes.
 router.get('/movements', getMovements);
 
 // Export these endpoint mappings for app.js to mount.

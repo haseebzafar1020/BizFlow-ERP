@@ -1,13 +1,17 @@
+// This small modal adds a customer without leaving the sale or customer page.
+// It calls /api/customers and sends the saved customer back through `onCreated`.
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../api/client';
 
+// Save basic customer details and return the new record to the parent form.
 export default function QuickCustomerModal({ onClose, onCreated }) {
   const [form, setForm] = useState({ name: '', phone: '', email: '', address: '' });
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    // Let Escape close the dialog and remove the key listener when it closes.
     const onKey = (e) => {
       if (e.key === 'Escape') onClose();
     };
@@ -19,6 +23,7 @@ export default function QuickCustomerModal({ onClose, onCreated }) {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
 
+  // POST the customer's contact details, then return the new customer to the caller.
   const handleSubmit = async (e) => {
     e.preventDefault();
     e.stopPropagation();

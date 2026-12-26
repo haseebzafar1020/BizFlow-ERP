@@ -245,7 +245,7 @@ export async function receiveCustomerPayment(req, res) {
 // ---------------------------------------------------------
 // POST /api/invoices
 // ---------------------------------------------------------
-// Read customer, store, items, discount, and received amount from the body.
+// Read customer, warehouse, items, discount, and received amount from the body.
 // Return the new invoice and any money applied to older bills.
 export async function createInvoice(req, res) {
   const { warehouse_id, items, note } = req.body;
@@ -709,9 +709,9 @@ export async function addPayment(req, res) {
 
   const client = await pool.connect();
   try {
-    // Lock this bill so two concurrent payments cannot spend the same remaining due.
     await client.query('BEGIN');
 
+    // Lock this bill so two concurrent payments cannot spend the same remaining due.
     const inv = await client.query('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [id]);
     if (inv.rowCount === 0) throw new HttpError(404, 'Invoice not found');
 
@@ -766,9 +766,9 @@ export async function cancelInvoice(req, res) {
 
   const client = await pool.connect();
   try {
-    // Lock the bill so another payment or return cannot change it at the same time.
     await client.query('BEGIN');
 
+    // Lock the bill so another payment or return cannot change it at the same time.
     const inv = await client.query('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [id]);
     if (inv.rowCount === 0) throw new HttpError(404, 'Invoice not found');
 

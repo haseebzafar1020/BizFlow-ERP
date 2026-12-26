@@ -1,4 +1,4 @@
-// This file manages the shop's warehouses and store locations.
+// This file manages the shop's warehouse locations.
 // Warehouse routes call these handlers to read or change location records.
 import pool from '../db/index.js';
 import { isInvalidInputError } from '../utils/common.js';
@@ -104,7 +104,7 @@ export const updateWarehouse = async (req, res) => {
 
 
 
-// Soft delete, but only when the store has no stock left
+// Soft delete, but only when the warehouse has no stock left.
 // Read the warehouse id from the URL and hide it only when its active stock is zero.
 export const deleteWarehouse = async (req, res) => {
   try {

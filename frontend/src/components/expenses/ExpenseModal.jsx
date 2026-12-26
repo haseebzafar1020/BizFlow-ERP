@@ -1,9 +1,11 @@
+// This modal creates or edits one dated shop expense.
+// It calls /api/expenses and keeps the form values, save state, and error locally.
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../api/client';
 import { ymd } from '../../utils/dates';
 
-// Add a new expense, or edit one (pass `expense`)
+// Pass an expense to edit it; pass null to add one. Close and save use parent callbacks.
 export default function ExpenseModal({ expense, categories, onClose, onSaved }) {
   const editing = Boolean(expense);
   const [date, setDate] = useState(expense?.expense_date || ymd(new Date()));
@@ -15,6 +17,7 @@ export default function ExpenseModal({ expense, categories, onClose, onSaved }) 
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    // Let Escape close this dialog, and remove the listener when it leaves the page.
     const onKey = (e) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -25,6 +28,7 @@ export default function ExpenseModal({ expense, categories, onClose, onSaved }) 
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  // POST a new expense or PUT the existing one, then let the parent refresh its list.
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -51,6 +55,7 @@ export default function ExpenseModal({ expense, categories, onClose, onSaved }) 
     }
   };
 
+  // Render outside the page layout so the backdrop covers the full window.
   return createPortal(
     <div className="modal-backdrop">
       <div className="modal">

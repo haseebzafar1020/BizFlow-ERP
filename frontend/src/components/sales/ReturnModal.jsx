@@ -1,8 +1,12 @@
+// This modal selects sold items to return and previews the bill change and refund.
+// It calls /api/invoices/:id/returns; quantity, serial, method, and note state
+// describe the return request.
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../api/client';
 import { money } from './InvoicesTab';
 
+// POST selected quantities or serials; the server updates stock and invoice balances.
 export default function ReturnModal({ invoice, onClose, onDone }) {
   const [qtys, setQtys] = useState({});
   const [serialsByItem, setSerialsByItem] = useState({});
@@ -20,11 +24,13 @@ export default function ReturnModal({ invoice, onClose, onDone }) {
     hasSerials(it) ? (serialsByItem[it.id] || []).length : Number(qtys[it.id] || 0);
   const lineValue = (it) => Number(it.unit_price) * returnQty(it) * ratio;
 
+  // Share the original discount across returned items, then cap value at the bill total.
   const value = Math.min(
     invoice.items.reduce((s, it) => s + lineValue(it), 0),
     Number(invoice.total)
   );
   const newTotal = Number(invoice.total) - value;
+  // Refund only the paid amount that is above the reduced bill total.
   const refund = Math.max(Number(invoice.amount_paid) - newTotal, 0);
 
   const setQty = (it, v) => {
@@ -42,6 +48,7 @@ export default function ReturnModal({ invoice, onClose, onDone }) {
     });
   };
 
+  // Send only chosen items; the backend rejects quantities or serials not sold.
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');

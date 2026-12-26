@@ -113,7 +113,7 @@ export async function createPurchaseReturn(req, res) {
     const purchaseReturn = ret.rows[0];
 
     for (const l of lines) {
-      // Only accept goods still in this store; sold or moved units cannot be returned.
+      // Only accept goods still in this warehouse; sold or moved units cannot be returned.
       const s = await client.query(
         'SELECT quantity FROM stock WHERE product_id = $1 AND warehouse_id = $2 FOR UPDATE',
         [l.it.product_id, pur.warehouse_id]

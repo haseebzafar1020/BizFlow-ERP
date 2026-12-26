@@ -1,3 +1,5 @@
+// This file connects browser URLs to the shop's pages.
+// Layout shows the shared menu; each route selects one page inside it.
 import { Routes, Route, Navigate } from 'react-router-dom';
 import './modules.css';
 import Layout from './components/Layout';
@@ -11,6 +13,7 @@ import Expenses from './pages/Expenses';
 import Transactions from './pages/Transactions';
 import Backup from './pages/Backup';
 
+// Render the page for the current URL; the root URL redirects to the dashboard.
 export default function App() {
   return (
     <Routes>

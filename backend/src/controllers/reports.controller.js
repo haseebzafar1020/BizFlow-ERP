@@ -16,6 +16,8 @@ export async function getDailyReport(req, res) {
       ? req.query.date
       : (await pool.query('SELECT CURRENT_DATE::text AS d')).rows[0].d;
 
+    // Opening balances are old dues, not sales, so they are left out of sales and profit
+    // but still count in balances.
     const [bills, cancelled, returns, methods, oldDue] = await Promise.all([
       pool.query(
         `SELECT COUNT(*) FILTER (WHERE status <> 'cancelled')::int AS bills,

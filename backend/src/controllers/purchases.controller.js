@@ -40,7 +40,7 @@ export async function getSupplierBalance(req, res) {
 //       discount_type ('amount' | 'percent'), discount_value,
 //       amount_paid, payment_method, apply_to_previous, due_date, note
 // ---------------------------------------------------------
-// Read supplier, store, items, discount, and paid amount from the body.
+// Read supplier, warehouse, items, discount, and paid amount from the body.
 // Return the new purchase and any payment applied to older bills.
 export async function createPurchase(req, res) {
   const { supplier_id, warehouse_id, items, note } = req.body;
@@ -211,7 +211,7 @@ export async function createPurchase(req, res) {
         [purchase.id, l.product_id, l.qty, l.cost, l.lineTotal]
       );
 
-      // Stock goes up (row is created if this product was never in this store)
+      // Stock goes up; create a row if this product is new to this warehouse.
       await client.query(
         `INSERT INTO stock (product_id, warehouse_id, quantity)
          VALUES ($1, $2, $3)

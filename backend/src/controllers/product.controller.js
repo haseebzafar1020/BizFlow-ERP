@@ -13,7 +13,7 @@ const PRODUCT_SELECT = `
   LEFT JOIN stock s ON s.product_id = p.id
 `;
 
-// Return active products with their category and total stock across stores.
+// Return active products with their category and total stock across warehouses.
 export const getProducts = async (req, res) => {
   try {
     const result = await pool.query(

@@ -1,3 +1,6 @@
+// This modal shows one sales invoice, its payments, returns, and print view.
+// It calls invoice detail, payment, cancel, and due-date APIs; local state tracks
+// the bill, payment form, return dialog, and print options.
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../api/client';
@@ -19,6 +22,7 @@ const serialText = (it) =>
     })
     .join(', ');
 
+// Load the selected invoice and let the parent know after a saved bill change.
 export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onChanged }) {
   const [invoice, setInvoice] = useState(null);
   const [amount, setAmount] = useState('');
@@ -30,6 +34,7 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
   const printedOnce = useRef(false);
   const [showDetail, setShowDetail] = useState(false);
 
+  // GET /invoices/:id refreshes the detail and due date after changes.
   const load = async () => {
     try {
       const res = await api.get(`/invoices/${id}`);
@@ -41,11 +46,13 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
   };
 
   useEffect(() => {
+    // Load the invoice whenever the selected row changes.
     load();
   }, [id]);
 
   // Print once, right after a new bill is saved
   useEffect(() => {
+    // Print the newly saved invoice once, not on every state refresh.
     if (autoPrint && invoice && !printedOnce.current) {
       printedOnce.current = true;
       setTimeout(() => printBill(getPrintMode()), 400);
@@ -54,6 +61,7 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
 
   // Esc closes the popup
   useEffect(() => {
+    // Keep Escape from closing the invoice while its return dialog is open.
     const onKey = (e) => {
       if (e.key === 'Escape' && !showReturn && !e.defaultPrevented) onClose();
     };
@@ -61,6 +69,7 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
     return () => window.removeEventListener('keydown', onKey);
   }, [showReturn, onClose]);
 
+  // POST a customer payment, then refresh both the invoice and its parent list.
   const handlePayment = async (e) => {
     e.preventDefault();
     setError('');
@@ -74,6 +83,7 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
     }
   };
 
+  // Confirm before cancellation; the server restores stock and records any refund.
   const handleCancel = async () => {
     const paidNow = Number(invoice?.amount_paid || 0);
     const msg = opening
@@ -92,6 +102,7 @@ export default function InvoiceDetailModal({ id, autoPrint = false, onClose, onC
     }
   };
 
+  // PUT the due date and reload so the invoice shows the saved value.
   const saveDue = async (value) => {
     setError('');
     try {

@@ -43,7 +43,7 @@ export const isDate = (s) => {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === s;
 };
 
-// Send known input errors to the customer and log unexpected server errors.
+// Send known input errors to the client and log unexpected server errors.
 export function handleError(res, err) {
   if (err instanceof HttpError) {
     return res.status(err.status).json({ error: err.message });

@@ -1,3 +1,5 @@
+// This modal shows a customer or supplier's current due and adds an old balance.
+// The parent supplies balance/create URLs; state holds amount, date, note, and errors.
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../api/client';
@@ -10,6 +12,8 @@ const today = () => {
   ).padStart(2, '0')}`;
 };
 
+// Read the supplied balance URL, then POST the dated amount to the create URL.
+// The caller receives onSaved after the new opening row is stored.
 export default function OpeningBalanceModal({
   name,
   balanceUrl,
@@ -24,6 +28,7 @@ export default function OpeningBalanceModal({
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
+  // Refresh the displayed due so the user can see the account before and after saving.
   const loadBalance = async () => {
     try {
       const response = await api.get(balanceUrl);
@@ -37,6 +42,7 @@ export default function OpeningBalanceModal({
     loadBalance();
   }, [balanceUrl]);
 
+  // Validate money before sending the opening amount, date, and note to the API.
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError('');
@@ -60,6 +66,7 @@ export default function OpeningBalanceModal({
     }
   };
 
+  // Keep the dialog above the page so it stays visible over tables and menus.
   return createPortal(
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(event) => event.stopPropagation()}>

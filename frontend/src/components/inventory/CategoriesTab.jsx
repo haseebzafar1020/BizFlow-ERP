@@ -1,6 +1,9 @@
+// This component lists product categories and supports add, edit, and delete.
+// It calls /api/categories; `categories`, form fields, and `error` hold the view.
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
 
+// Show the category list and one add popup or inline edit at a time.
 export default function CategoriesTab() {
   const [categories, setCategories] = useState([]);
   const [name, setName] = useState('');
@@ -13,6 +16,7 @@ export default function CategoriesTab() {
   const [editingId, setEditingId] = useState(null);
   const [editName, setEditName] = useState('');
 
+  // GET /categories refreshes the list after page load and saved changes.
   const load = async () => {
     try {
       const res = await api.get('/categories');
@@ -35,6 +39,7 @@ export default function CategoriesTab() {
   };
 
   // ---------- Add ----------
+  // POST the new category name, then close the popup and reload the list.
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -59,6 +64,7 @@ export default function CategoriesTab() {
     setEditName('');
   };
 
+  // PUT the edited name for this row and reload after a successful save.
   const saveEdit = async (id) => {
     setError('');
     try {
@@ -71,6 +77,7 @@ export default function CategoriesTab() {
   };
 
   // ---------- Delete ----------
+  // Confirm before DELETE; the API blocks removal while products use the category.
   const handleDelete = async (category) => {
     if (!window.confirm(`Delete "${category.name}"?`)) return;
 
@@ -119,7 +126,7 @@ export default function CategoriesTab() {
         {categories.length === 0 && <li>No categories yet. Click "+ Add Category".</li>}
       </ul>
 
-      {/* ---------- Add Category popup ---------- */}
+      {/* The popup keeps add errors beside the form and closes on cancel or save. */}
       {showForm && (
         <div className="modal-backdrop" onClick={closeForm}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>

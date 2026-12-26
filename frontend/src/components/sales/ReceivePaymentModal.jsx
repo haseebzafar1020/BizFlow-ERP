@@ -1,8 +1,11 @@
+// This modal records a payment from a customer against their unpaid invoices.
+// It calls customer balance and payment APIs; state holds amount, method, result, and errors.
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../api/client';
 import { money } from './InvoicesTab';
 
+// Validate the amount, POST the payment, and tell the parent to refresh its ledger.
 export default function ReceivePaymentModal({ customerId, customerName, onClose, onSaved }) {
   const [balance, setBalance] = useState(null);
   const [amount, setAmount] = useState('');
@@ -13,6 +16,7 @@ export default function ReceivePaymentModal({ customerId, customerName, onClose,
   const [result, setResult] = useState(null);
 
   useEffect(() => {
+    // GET the current customer balance before allowing the payment form to save.
     let ignore = false;
     api
       .get(`/invoices/customer/${customerId}/balance`)
@@ -29,6 +33,7 @@ export default function ReceivePaymentModal({ customerId, customerName, onClose,
     };
   }, [customerId]);
 
+  // Check that payment is positive, has cents precision, and does not exceed the due.
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError('');

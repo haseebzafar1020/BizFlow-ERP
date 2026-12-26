@@ -22,7 +22,7 @@ const router = Router();
 
 // Read optional filters from the query string and return a page of purchases.
 router.get('/', getPurchases);
-// Read supplier, store, items, discount, and paid amount from the body.
+// Read supplier, warehouse, items, discount, and paid amount from the body.
 router.post('/', createPurchase);
 
 // Read optional search text and return amounts owed by supplier.

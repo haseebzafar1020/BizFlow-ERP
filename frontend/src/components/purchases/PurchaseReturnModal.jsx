@@ -1,9 +1,11 @@
+// This modal selects received goods to return and previews the reduced bill.
+// It calls /api/purchases/:id/returns; quantity, method, and note state form the request.
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../api/client';
 import { money } from '../../utils/money';
 
-// Send goods back to the supplier (mirror of the sales ReturnModal)
+// Send goods back to the supplier; the server checks stock and updates balances.
 export default function PurchaseReturnModal({ purchase, onClose, onDone }) {
   const [qtys, setQtys] = useState({});
   const [method, setMethod] = useState('cash');
@@ -12,6 +14,7 @@ export default function PurchaseReturnModal({ purchase, onClose, onDone }) {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    // Let Escape close the dialog and remove the key listener when it closes.
     const onKey = (e) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -22,7 +25,7 @@ export default function PurchaseReturnModal({ purchase, onClose, onDone }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  // The bill discount is shared between the items
+  // Spread the bill discount across returned items to preview their net value.
   const subtotal = Number(purchase.subtotal);
   const ratio = subtotal > 0 ? (subtotal - Number(purchase.discount)) / subtotal : 1;
 
@@ -34,12 +37,13 @@ export default function PurchaseReturnModal({ purchase, onClose, onDone }) {
     0
   );
   const rawValue = purchase.items.reduce((s, it) => s + lineValue(it), 0);
-  // If everything is going back, the value is the whole remaining bill
+  // Returning every remaining unit reduces the bill by its entire remaining total.
   const value = Math.min(
     totalLeftAfter === 0 && rawValue > 0 ? Number(purchase.total) : rawValue,
     Number(purchase.total)
   );
   const newTotal = Number(purchase.total) - value;
+  // Refund only the amount already paid that exceeds the reduced bill total.
   const refund = Math.max(Number(purchase.amount_paid) - newTotal, 0);
 
   const setQty = (it, v) => {
@@ -47,6 +51,7 @@ export default function PurchaseReturnModal({ purchase, onClose, onDone }) {
     setQtys({ ...qtys, [it.id]: n || '' });
   };
 
+  // Send only chosen item quantities; the backend checks available stock.
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');

@@ -96,7 +96,7 @@ export const getStockByWarehouse = async (req, res) => {
 };
 
 // One product in every warehouse, plus the total
-// Read the product id from the URL and return store quantities and their total.
+// Read the product id from the URL and return warehouse quantities and their total.
 export const getStockByProduct = async (req, res) => {
   try {
     const result = await pool.query(
@@ -194,10 +194,10 @@ export const adjustStock = async (req, res) => {
   }
 };
 
-// Move quantity from one store to another.
+// Move quantity from one warehouse to another.
 // Both changes and both history records happen together or not at all.
 // Read product, source, destination, quantity, and optional note from the body.
-// Return the quantity left at each store.
+// Return the quantity left at each warehouse.
 export const transferStock = async (req, res) => {
   const client = await pool.connect();
   try {
@@ -217,7 +217,7 @@ export const transferStock = async (req, res) => {
 
     await client.query('BEGIN');
 
-    // Both stores must exist and be active
+    // Both warehouses must exist and be active.
     const stores = await client.query(
       `SELECT id FROM warehouses WHERE id = ANY($1) AND is_active = true`,
       [[from_warehouse_id, to_warehouse_id]]
@@ -243,7 +243,7 @@ export const transferStock = async (req, res) => {
       });
     }
 
-    // Take from the source store
+    // Take units from the source warehouse.
     const from = await client.query(
       `UPDATE stock SET quantity = quantity - $1, updated_at = NOW()
        WHERE product_id = $2 AND warehouse_id = $3
@@ -251,7 +251,7 @@ export const transferStock = async (req, res) => {
       [quantity, product_id, from_warehouse_id]
     );
 
-    // Add to the destination store (creates the row if missing)
+    // Add units to the destination warehouse, creating its row if needed.
     const to = await client.query(
       `INSERT INTO stock (product_id, warehouse_id, quantity)
        VALUES ($1, $2, $3)
@@ -274,7 +274,7 @@ export const transferStock = async (req, res) => {
       [product_id, to_warehouse_id, quantity, note || `Transfer from store ${from_warehouse_id}`]
     );
 
-    // COMMIT saves both store quantities and both movement rows together.
+    // COMMIT saves both warehouse quantities and both movement rows together.
     await client.query('COMMIT');
 
     res.json({
@@ -284,7 +284,7 @@ export const transferStock = async (req, res) => {
       to: { warehouse_id: to_warehouse_id, quantity: to.rows[0].quantity },
     });
   } catch (error) {
-    // Restore both stores if either side of the transfer fails.
+    // Restore both warehouse quantities if either side of the transfer fails.
     await client.query('ROLLBACK');
     if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
     if (error.code === '23503') {

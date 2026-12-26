@@ -1,3 +1,5 @@
+// This component shows profit, cash movement, best products, and expenses by category.
+// It calls /api/dashboard/profit; `from`, `to`, `data`, and `error` drive the report.
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
 import { money } from '../../utils/money';
@@ -6,7 +8,7 @@ import { ymd } from '../../utils/dates';
 const firstOfMonth = (d) => ymd(new Date(d.getFullYear(), d.getMonth(), 1));
 const lastOfMonth = (d) => ymd(new Date(d.getFullYear(), d.getMonth() + 1, 0));
 
-// Profit and loss for any date range
+// Load and display profit and loss for any date range.
 export default function ProfitReport() {
   const now = new Date();
   const [from, setFrom] = useState(firstOfMonth(now));
@@ -14,6 +16,7 @@ export default function ProfitReport() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
 
+  // GET /dashboard/profit recalculates the report for the chosen dates.
   const load = async () => {
     if (!from || !to) return;
     if (from > to) {
@@ -33,6 +36,7 @@ export default function ProfitReport() {
     load();
   }, [from, to]);
 
+  // Set a quick date range; the date effect reloads the report after this change.
   const preset = (a, b) => {
     setFrom(a);
     setTo(b);

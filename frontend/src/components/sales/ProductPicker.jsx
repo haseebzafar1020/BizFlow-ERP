@@ -1,5 +1,8 @@
+// This picker searches products by name or SKU and shows warehouse stock.
+// It is used in sale and purchase forms; the parent supplies products and handles picks.
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+// Choose an available product by typing, scanning a SKU, or using the arrow keys.
 export default function ProductPicker({ products, stockMap, value, pickedIds, onChange, allowOutOfStock = false }){
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -25,6 +28,7 @@ export default function ProductPicker({ products, stockMap, value, pickedIds, on
   (pickedIds.includes(p.id) && p.id !== Number(value)) || (!allowOutOfStock && stockOf(p) <= 0);
   // Close when clicking outside
   useEffect(() => {
+    // Close the list after a click elsewhere and clear the typed search.
     const handler = (e) => {
       if (boxRef.current && !boxRef.current.contains(e.target)) {
         setOpen(false);
@@ -37,6 +41,7 @@ export default function ProductPicker({ products, stockMap, value, pickedIds, on
 
   // Keep the highlighted row visible while using arrow keys
   useEffect(() => {
+    // Scroll the active choice into view as the user moves through results.
     const el = listRef.current?.children[active];
     if (el) el.scrollIntoView({ block: 'nearest' });
   }, [active, open]);

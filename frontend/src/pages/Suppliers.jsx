@@ -1,9 +1,12 @@
+// This page lists suppliers and opens contact or opening-balance forms.
+// It calls /api/suppliers and tracks search, rows, and the active modal.
 import { useEffect, useState } from 'react';
 import api from '../api/client';
 import { money } from '../utils/money';
 import SupplierModal from '../components/suppliers/SupplierModal';
 import OpeningBalanceModal from '../components/OpeningBalanceModal';
 
+// Show supplier balances and actions; child modals handle save and balance requests.
 export default function Suppliers() {
   const [rows, setRows] = useState([]);
   const [search, setSearch] = useState('');
@@ -11,6 +14,7 @@ export default function Suppliers() {
   const [error, setError] = useState('');
   const [openingSupplier, setOpeningSupplier] = useState(null);
 
+  // GET /suppliers refreshes the list using the current search text.
   const load = async () => {
     try {
       const res = await api.get('/suppliers', { params: { search: search || undefined } });
@@ -25,6 +29,7 @@ export default function Suppliers() {
     load();
   }, []);
 
+  // Confirm before DELETE /suppliers/:id; the server blocks unpaid suppliers.
   const handleDelete = async (s) => {
     if (!window.confirm(`Delete supplier "${s.name}"?`)) return;
     try {

@@ -1,9 +1,12 @@
+// This page shows shop sales, cash, balances, stock alerts, and profit details.
+// It calls /api/dashboard; `d`, `error`, and `openPanel` hold the response and view.
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/client';
 import { money } from '../utils/money';
 import ProfitReport from '../components/dashboard/ProfitReport';
 
+// Keep a report title and its short explanation together.
 function SectionHeading({ title, hint }) {
   return (
     <div>
@@ -13,6 +16,7 @@ function SectionHeading({ title, hint }) {
   );
 }
 
+// Show sales, expenses, and profit cards for the period passed by the dashboard.
 function PeriodCards({ title, hint, s }) {
   return (
     <section>
@@ -39,6 +43,7 @@ function PeriodCards({ title, hint, s }) {
   );
 }
 
+// Draw sales and expense bars from the daily trend returned by the API.
 function TrendChart({ trend }) {
   const max = Math.max(1, ...trend.map((d) => Math.max(d.sales, d.expenses)));
   return (
@@ -74,11 +79,13 @@ function TrendChart({ trend }) {
   );
 }
 
+// Load the dashboard once and let the user open its monthly, trend, or product panels.
 export default function Dashboard() {
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
   const [openPanel, setOpenPanel] = useState(null);
 
+  // GET /dashboard refreshes the figures and the visible error message.
   const load = async () => {
     try {
       const res = await api.get('/dashboard');
@@ -100,6 +107,7 @@ export default function Dashboard() {
     month: 'long',
     day: 'numeric',
   });
+  // Keep only one detail panel open at a time.
   const togglePanel = (panel) => {
     setOpenPanel((current) => (current === panel ? null : panel));
   };

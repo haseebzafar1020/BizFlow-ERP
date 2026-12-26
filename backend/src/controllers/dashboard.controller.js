@@ -22,6 +22,8 @@ const LOW_STOCK = 5;
 async function periodStats(from, to) {
   const p = [from, to];
 
+  // Opening balances are old dues, not sales, so they are left out of sales and profit
+  // but still count in balances.
   const sales = await pool.query(
     `SELECT COALESCE(SUM(total), 0) AS sales,
             COUNT(*) FILTER (WHERE total > 0)::int AS bills
