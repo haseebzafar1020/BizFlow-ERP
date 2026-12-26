@@ -128,7 +128,8 @@ export default function ProfitReport() {
 
           <div className="two-col">
             <div>
-              <h4>Best products</h4>
+              <h3 className="section-title">Best products</h3>
+              <p className="section-hint">Products with the most profit in this date range.</p>
               {data.top_products.length === 0 ? (
                 <p className="muted">No sales in this period</p>
               ) : (
