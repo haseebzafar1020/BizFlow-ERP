@@ -63,24 +63,11 @@ Run the schema snapshot once, from the project root, as the PostgreSQL administr
 psql -h localhost -p 5432 -U postgres -d erp_db -v ON_ERROR_STOP=1 -f .\database\schema_snapshot.sql
 ```
 
-If `database\schema_snapshot.sql` is not available, run all migration files from `001` through the latest file, in filename order, against this new database:
-
-```powershell
-Get-ChildItem .\database\migrations\*.sql | Sort-Object Name | ForEach-Object {
-    psql -h localhost -p 5432 -U postgres -d erp_db -v ON_ERROR_STOP=1 -f $_.FullName
-    if ($LASTEXITCODE -ne 0) { throw "Migration failed: $($_.Name)" }
-}
-psql -h localhost -p 5432 -U postgres -d erp_db -v ON_ERROR_STOP=1 -c "GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO erp_user;"
-if ($LASTEXITCODE -ne 0) { throw "Could not grant table access to erp_user" }
-psql -h localhost -p 5432 -U postgres -d erp_db -v ON_ERROR_STOP=1 -c "GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO erp_user;"
-if ($LASTEXITCODE -ne 0) { throw "Could not grant sequence access to erp_user" }
-psql -h localhost -p 5432 -U postgres -d erp_db -v ON_ERROR_STOP=1 -c "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL PRIVILEGES ON TABLES TO erp_user;"
-if ($LASTEXITCODE -ne 0) { throw "Could not set default table access for erp_user" }
-psql -h localhost -p 5432 -U postgres -d erp_db -v ON_ERROR_STOP=1 -c "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL PRIVILEGES ON SEQUENCES TO erp_user;"
-if ($LASTEXITCODE -ne 0) { throw "Could not set default sequence access for erp_user" }
-```
-
-Use the snapshot **or** the ordered migrations, not both on the same empty database.
+If `database\schema_snapshot.sql` is not available, stop before creating the
+tables. The migration chain currently has an issue at migration 002: it creates
+an index on `products.is_active`, but migrations 001–021 do not add that
+column. Use a corrected setup source rather than continuing with a partial
+database.
 
 ## 4. Configure the backend
 
