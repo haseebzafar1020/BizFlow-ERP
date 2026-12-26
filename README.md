@@ -19,6 +19,9 @@ Each folder has its own README with details.
 
 ## Quick start
 
+For installing and starting the app on a Windows shop laptop, see the
+[Windows install guide](docs/INSTALL_WINDOWS.md).
+
 1. **Database:** create `erp_db` and run every file in `database/migrations/` in numeric order (001 to 021). See `database/readme.md`.
 2. **Backend:**
    ```bash
