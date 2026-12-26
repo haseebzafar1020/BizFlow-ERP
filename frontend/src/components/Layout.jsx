@@ -1,13 +1,16 @@
+// This file draws the shared header, navigation, and current page area.
+// App renders it around every page; `open` controls the sidebar visibility.
 import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 
+// No props or API calls; render navigation and the page selected by the URL.
 export default function Layout() {
   // Sidebar is open on big screens and closed on small screens at the start
   const [open, setOpen] = useState(window.innerWidth > 768);
 
   return (
     <div className="app">
-      {/* Top bar with the hamburger button */}
+      {/* The button toggles the sidebar; the menu shows the selected page below. */}
       <header className="topbar">
         <button className="hamburger" onClick={() => setOpen(!open)} aria-label="Toggle menu">
           ☰

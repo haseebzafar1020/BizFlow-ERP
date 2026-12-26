@@ -1,3 +1,5 @@
+// This tab lists supplier balances, age ranges, and overdue bills.
+// It calls /api/purchases/payables and links each supplier to their ledger.
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
 import { money } from '../../utils/money';
@@ -5,11 +7,13 @@ import PrintPortal from '../sales/PrintPortal';
 
 const daysSince = (d) => Math.max(Math.floor((Date.now() - new Date(d).getTime()) / 86400000), 0);
 
+// Show filtered amounts the shop owes; `data` and `search` drive the table.
 export default function PayablesTab({ onOpenLedger }) {
   const [search, setSearch] = useState('');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
 
+  // GET /purchases/payables refreshes matching supplier dues.
   const load = async () => {
     try {
       const res = await api.get('/purchases/payables', { params: { search: search || undefined } });
@@ -21,6 +25,7 @@ export default function PayablesTab({ onOpenLedger }) {
   };
 
   useEffect(() => {
+    // Load balances when this tab first appears.
     load();
   }, []);
 

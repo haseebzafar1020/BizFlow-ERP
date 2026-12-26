@@ -1,8 +1,11 @@
+// This tab shows one supplier's purchases, payments, opening due, and unpaid bills.
+// It calls supplier and ledger APIs; `supplierId`, dates, and `data` drive the report.
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
 import { money } from '../../utils/money';
 import PrintPortal from '../sales/PrintPortal';
 
+// Select a supplier, review their statement, and record payments against old bills first.
 export default function SupplierLedgerTab({ initialSupplierId }) {
   const [suppliers, setSuppliers] = useState([]);
   const [supplierId, setSupplierId] = useState('');
@@ -18,12 +21,14 @@ export default function SupplierLedgerTab({ initialSupplierId }) {
   const [payError, setPayError] = useState('');
 
   useEffect(() => {
+    // Load suppliers and choose the requested supplier or the first available one.
     api.get('/suppliers').then((res) => {
       setSuppliers(res.data);
       setSupplierId(initialSupplierId || res.data[0]?.id || '');
     });
   }, []);
 
+  // GET the selected supplier's ledger for the chosen date range.
   const load = async () => {
     if (!supplierId) return;
     try {
@@ -38,9 +43,11 @@ export default function SupplierLedgerTab({ initialSupplierId }) {
   };
 
   useEffect(() => {
+    // Reload when the selected supplier changes.
     load();
   }, [supplierId]);
 
+  // POST a supplier payment, then reload the ledger to show the new balance.
   const handlePay = async (e) => {
     e.preventDefault();
     setPayError('');

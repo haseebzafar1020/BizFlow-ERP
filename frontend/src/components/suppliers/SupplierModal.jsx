@@ -1,7 +1,10 @@
+// This modal adds or edits supplier contact details and an optional opening due.
+// It calls /api/suppliers; `supplier` selects edit mode and `form` holds the fields.
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../api/client';
 
+// Save the supplier and notify the parent; opening due is only sent when adding one.
 export default function SupplierModal({ supplier, onClose, onSaved }) {
   const editing = !!supplier;
   const [form, setForm] = useState({
@@ -15,6 +18,7 @@ export default function SupplierModal({ supplier, onClose, onSaved }) {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    // Let Escape close the dialog and remove the key listener when it closes.
     const onKey = (e) => {
       if (e.key === 'Escape') onClose();
     };
@@ -24,6 +28,7 @@ export default function SupplierModal({ supplier, onClose, onSaved }) {
 
   const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
 
+  // POST a new supplier or PUT edits, then tell the parent to refresh.
   const handleSubmit = async (e) => {
     e.preventDefault();
     e.stopPropagation();

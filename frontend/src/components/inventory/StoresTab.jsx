@@ -1,20 +1,24 @@
+// This component lists warehouse locations and supports add, edit, and delete.
+// It calls /api/warehouses; `stores`, forms, and `error` hold the visible state.
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
 
 const emptyForm = { name: '', code: '', address: '' };
 
+// Show the warehouse list and one add popup or inline edit at a time.
 export default function StoresTab() {
   const [stores, setStores] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState('');
 
-  // Is the Add Store popup open?
+  // Is the add-warehouse popup open?
   const [showForm, setShowForm] = useState(false);
 
   // Edit mode: which row is being edited, and its new values
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState(emptyForm);
 
+  // GET /warehouses refreshes the active location list.
   const load = async () => {
     try {
       const res = await api.get('/warehouses');
@@ -41,6 +45,7 @@ export default function StoresTab() {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
 
+  // POST the new warehouse details, then close the popup and reload the list.
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -73,6 +78,7 @@ export default function StoresTab() {
     setEditForm({ ...editForm, [e.target.name]: e.target.value });
   };
 
+  // PUT replacement location details and reload after a successful save.
   const saveEdit = async (id) => {
     setError('');
     try {
@@ -85,6 +91,7 @@ export default function StoresTab() {
   };
 
   // ---------- Delete ----------
+  // Confirm before DELETE; the API blocks removal while active stock remains.
   const handleDelete = async (store) => {
     if (!window.confirm(`Delete store "${store.name}"?`)) return;
 
@@ -98,6 +105,7 @@ export default function StoresTab() {
   };
 
   useEffect(() => {
+    // Load the active warehouse list when this tab first appears.
     load();
   }, []);
 
@@ -153,7 +161,7 @@ export default function StoresTab() {
         {stores.length === 0 && <li>No stores yet. Click "+ Add Store".</li>}
       </ul>
 
-      {/* ---------- Add Store popup ---------- */}
+      {/* This popup creates a warehouse location used by product stock. */}
       {showForm && (
         <div className="modal-backdrop" onClick={closeForm}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>

@@ -1,3 +1,5 @@
+// This script makes one database backup using the shared backup service.
+// Run it manually when the shop needs an extra backup outside the schedule.
 import 'dotenv/config';
 import { createBackup } from '../src/services/backup.js';
 

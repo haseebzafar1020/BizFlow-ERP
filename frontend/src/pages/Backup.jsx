@@ -1,8 +1,11 @@
+// This page lists database dumps and lets the user create or download one.
+// It calls /api/backups and tracks the backup list, progress, and errors.
 import { useEffect, useState } from 'react';
 import api from '../api/client';
 
 const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
 
+// Read an API error from JSON or from the file response used by downloads.
 async function getApiError(error, fallback) {
   let data = error.response?.data;
   if (typeof Blob !== 'undefined' && data instanceof Blob) {
@@ -15,6 +18,7 @@ async function getApiError(error, fallback) {
   return data?.error || fallback;
 }
 
+// Show a dump's byte size in a short unit for the table.
 function formatSize(bytes) {
   if (bytes < 1024) return `${bytes} B`;
   const units = ['KB', 'MB', 'GB', 'TB'];
@@ -27,6 +31,7 @@ function formatSize(bytes) {
   return `${size.toFixed(1)} ${units[unitIndex]}`;
 }
 
+// The page shows backup date and size; its state tracks listing and file actions.
 export default function Backup() {
   const [backups, setBackups] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -34,6 +39,7 @@ export default function Backup() {
   const [downloading, setDownloading] = useState('');
   const [error, setError] = useState('');
 
+  // GET /backups refreshes the list after page load and after a new dump.
   const loadBackups = async () => {
     try {
       const response = await api.get('/backups');
@@ -50,6 +56,7 @@ export default function Backup() {
     loadBackups();
   }, []);
 
+  // POST /backups creates a dump, then reloads the list.
   const createNow = async () => {
     setCreating(true);
     setError('');
@@ -63,6 +70,7 @@ export default function Backup() {
     }
   };
 
+  // Download the selected dump as a browser file without navigating away.
   const download = async (backup) => {
     setDownloading(backup.name);
     setError('');

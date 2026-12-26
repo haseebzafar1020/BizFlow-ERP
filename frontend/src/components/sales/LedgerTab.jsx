@@ -1,3 +1,5 @@
+// This tab shows one customer's sales, payments, opening due, and unpaid bills.
+// It calls customer and ledger APIs; `customerId`, dates, and `data` drive the report.
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../api/client';
@@ -7,7 +9,7 @@ import ReceivePaymentModal from './ReceivePaymentModal';
 
 const fmtDate = (d) => new Date(d).toLocaleDateString('en-GB');
 
-/* Ek hi sheet component: screen aur print dono mein use hota hai */
+/* Use the same customer statement layout on screen and on paper. */
 function LedgerSheet({ data, from, to }) {
   const { customer, summary, rows, open_bills: openBills } = data;
   const hasOpening = Number(summary.opening_balance) !== 0;
@@ -103,6 +105,7 @@ function LedgerSheet({ data, from, to }) {
   );
 }
 
+// Select a customer and date range, then show or print their account statement.
 export default function LedgerTab({ initialCustomerId }) {
   const [customers, setCustomers] = useState([]);
   const [customerId, setCustomerId] = useState(initialCustomerId || '');
@@ -114,7 +117,7 @@ export default function LedgerTab({ initialCustomerId }) {
   const [reloadKey, setReloadKey] = useState(0);
   const [paymentCustomer, setPaymentCustomer] = useState(null);
 
-  // Customers list
+  // GET /customers supplies the selector and chooses an initial customer.
   useEffect(() => {
     let ignore = false;
     api
@@ -133,12 +136,12 @@ export default function LedgerTab({ initialCustomerId }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Parent se customer badle (jaise Customers tab se "ledger dekhein")
+  // Follow a customer selection passed from another page or tab.
   useEffect(() => {
     if (initialCustomerId) setCustomerId(initialCustomerId);
   }, [initialCustomerId]);
 
-  // Ledger load (stale response se bachao ke saath)
+  // GET the selected customer's ledger; ignore a response after inputs change.
   useEffect(() => {
     if (!customerId) return;
     let ignore = false;

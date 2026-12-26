@@ -1,3 +1,5 @@
+// This tab lists, searches, filters, and opens supplier purchase bills.
+// It calls /api/purchases; `rows`, filters, page, and modal IDs drive the table.
 import { useEffect, useRef, useState } from 'react';
 import api from '../../api/client';
 import { money } from '../../utils/money';
@@ -7,6 +9,7 @@ import PurchaseDetailModal from './PurchaseDetailModal';
 
 const PAGE_SIZE = 50;
 
+// Show paged purchases and open the create or detail modal when requested.
 export default function PurchasesTab() {
   const [rows, setRows] = useState([]);
   const [meta, setMeta] = useState({ total_count: 0, sum_total: 0, sum_paid: 0 });
@@ -22,6 +25,7 @@ export default function PurchasesTab() {
 
   const todayStr = ymd(new Date());
 
+  // GET /purchases applies the current search, date, and status filters.
   const load = async (p = page) => {
     if (from && to && from > to) {
       setError('From date should not be after To date');
@@ -48,11 +52,13 @@ export default function PurchasesTab() {
   };
 
   useEffect(() => {
+    // Reload when a server-side filter or page changes.
     load(page);
   }, [status, from, to, page]);
 
   // Shortcuts: N = new purchase, / = search
   useEffect(() => {
+    // Ignore shortcuts while typing or while a purchase modal is open.
     const onKey = (e) => {
       if (showNew || detailId) return;
       const tag = e.target.tagName;

@@ -1,3 +1,6 @@
+// This file handles customer invoices, payments, returns, and account history.
+// Invoice routes call these handlers to update sales, stock, and customer balances.
+// Sale and payment changes use transactions so related records stay in step.
 import pool from '../db/index.js';
 import { handleError as handleCommonError, isDate } from '../utils/common.js';
 
@@ -26,6 +29,7 @@ function handleError(res, err) {
 // ---------------------------------------------------------
 // GET /api/invoices/customer/:customerId/balance
 // ---------------------------------------------------------
+// Read the customer id from the URL and return unpaid total and bill count.
 export async function getCustomerBalance(req, res) {
   try {
     const customerId = Number(req.params.customerId);
@@ -47,6 +51,7 @@ export async function getCustomerBalance(req, res) {
 // ---------------------------------------------------------
 // GET /api/invoices/customer/:customerId/ledger?from=&to=
 // ---------------------------------------------------------
+// Read the customer id and optional dates; return ordered history and running due.
 export async function getCustomerLedger(req, res) {
   try {
     const customerId = Number(req.params.customerId);
@@ -163,6 +168,7 @@ export async function getCustomerLedger(req, res) {
 // body: amount, method, note
 // Money is applied to the oldest unpaid bills first (FIFO)
 // ---------------------------------------------------------
+// Read customer id, amount, and optional method/note; return each bill allocation.
 export async function receiveCustomerPayment(req, res) {
   const customerId = Number(req.params.customerId);
   const amount = round2(Number(req.body.amount));
@@ -176,6 +182,7 @@ export async function receiveCustomerPayment(req, res) {
 
   const client = await pool.connect();
   try {
+    // Keep every payment row and invoice balance update in one transaction.
     await client.query('BEGIN');
 
     const cust = await client.query('SELECT id FROM customers WHERE id = $1', [customerId]);
@@ -194,6 +201,7 @@ export async function receiveCustomerPayment(req, res) {
     if (due <= 0) throw new HttpError(409, 'This customer has no unpaid bills');
     if (amount > due) throw new HttpError(409, `Amount is more than the customer's due (${due})`);
 
+    // The locked oldest bills prevent another payment from using the same balance.
     let remaining = amount;
     const applied = [];
     for (const inv of open.rows) {
@@ -216,6 +224,7 @@ export async function receiveCustomerPayment(req, res) {
       remaining = round2(remaining - pay);
     }
 
+    // COMMIT saves each bill allocation only after all balances are updated.
     await client.query('COMMIT');
     res.status(201).json({
       amount,
@@ -225,6 +234,7 @@ export async function receiveCustomerPayment(req, res) {
       applied,
     });
   } catch (err) {
+    // Leave all bill balances unchanged if any allocation fails.
     await client.query('ROLLBACK');
     handleError(res, err);
   } finally {
@@ -235,6 +245,8 @@ export async function receiveCustomerPayment(req, res) {
 // ---------------------------------------------------------
 // POST /api/invoices
 // ---------------------------------------------------------
+// Read customer, warehouse, items, discount, and received amount from the body.
+// Return the new invoice and any money applied to older bills.
 export async function createInvoice(req, res) {
   const { warehouse_id, items, note } = req.body;
   let customer_id = req.body.customer_id; // empty means walk-in customer
@@ -273,7 +285,7 @@ export async function createInvoice(req, res) {
     }
     seen.add(it.product_id);
 
-    // Serial numbers (optional): the count must match the quantity
+    // Serial numbers identify individual devices; count them against sold quantity.
     it._serials = (Array.isArray(it.serials) ? it.serials : [])
       .map((s) => String(s).trim())
       .filter(Boolean);
@@ -301,7 +313,7 @@ export async function createInvoice(req, res) {
   try {
     await client.query('BEGIN');
 
-    // No customer sent: use the walk-in customer
+    // No customer sent: use the walk-in customer for a counter sale.
     if (!customer_id) {
       const w = await client.query(
         'SELECT id FROM customers WHERE is_walkin = true AND is_active = true LIMIT 1'
@@ -418,7 +430,7 @@ export async function createInvoice(req, res) {
       oldRows.reduce((s, r) => s + Number(r.total) - Number(r.amount_paid), 0)
     );
 
-    // FIFO split: old bills first, the rest goes to the new bill
+    // Pay older bills first; only the leftover receipt is assigned to this sale.
     let remaining = received;
     const allocations = [];
     if (useOld) {
@@ -446,6 +458,7 @@ export async function createInvoice(req, res) {
     // Due date only makes sense when something stays unpaid
     const dueDate = !isWalkin && round2(total - paid) > 0 ? dueInput : null;
 
+    // Start the invoice, then add its items, serials, stock changes, and payments.
     const inv = await client.query(
       `INSERT INTO invoices
          (customer_id, warehouse_id, subtotal, discount, total, amount_paid, status, note,
@@ -478,6 +491,7 @@ export async function createInvoice(req, res) {
       );
       const itemId = itemRes.rows[0].id;
 
+      // Keep device serials and the entered warranty months with the sold item.
       for (const sn of l.serials) {
         await client.query(
           `INSERT INTO invoice_item_serials (invoice_item_id, product_id, serial_no)
@@ -519,6 +533,7 @@ export async function createInvoice(req, res) {
       );
     }
 
+    // COMMIT makes the sale, stock changes, and payment allocations permanent.
     await client.query('COMMIT');
     res.status(201).json({
       ...invoice,
@@ -527,6 +542,7 @@ export async function createInvoice(req, res) {
       previous_bills_paid: allocations.map((a) => ({ invoice_no: a.old.invoice_no, amount: a.pay })),
     });
   } catch (err) {
+    // Undo invoice, payment, serial, and stock writes together on any failure.
     await client.query('ROLLBACK');
     handleError(res, err);
   } finally {
@@ -538,6 +554,7 @@ export async function createInvoice(req, res) {
 // GET /api/invoices?status=&customer_id=&search=&from=&to=&overdue=1&page=&page_size=
 // Returns { rows, total_count, sum_total, sum_paid, page, page_size }
 // ---------------------------------------------------------
+// Apply optional URL filters and return a page of invoices with matching totals.
 export async function getInvoices(req, res) {
   try {
     const { status, customer_id, search, from, to } = req.query;
@@ -611,6 +628,7 @@ export async function getInvoices(req, res) {
 // ---------------------------------------------------------
 // GET /api/invoices/:id
 // ---------------------------------------------------------
+// Read the invoice id and return its items, serials, payments, and returns.
 export async function getInvoice(req, res) {
   try {
     const id = Number(req.params.id);
@@ -677,6 +695,7 @@ export async function getInvoice(req, res) {
 // POST /api/invoices/:id/payments
 // body: amount, method, note
 // ---------------------------------------------------------
+// Read invoice id and payment details; return the updated bill and remaining due.
 export async function addPayment(req, res) {
   const id = Number(req.params.id);
   const amount = round2(Number(req.body.amount));
@@ -692,6 +711,7 @@ export async function addPayment(req, res) {
   try {
     await client.query('BEGIN');
 
+    // Lock this bill so two concurrent payments cannot spend the same remaining due.
     const inv = await client.query('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [id]);
     if (inv.rowCount === 0) throw new HttpError(404, 'Invoice not found');
 
@@ -720,10 +740,12 @@ export async function addPayment(req, res) {
       [newPaid, computeStatus(Number(invoice.total), newPaid), id]
     );
 
+    // COMMIT saves the receipt and matching invoice balance together.
     await client.query('COMMIT');
     const row = updated.rows[0];
     res.status(201).json({ ...row, balance: round2(Number(row.total) - newPaid) });
   } catch (err) {
+    // Keep the payment row and bill balance in sync if a step fails.
     await client.query('ROLLBACK');
     handleError(res, err);
   } finally {
@@ -735,6 +757,8 @@ export async function addPayment(req, res) {
 // POST /api/invoices/:id/cancel
 // body: refund_method (optional)
 // ---------------------------------------------------------
+// Read the invoice id and optional refund method; restore stock and return paid cash.
+// An opening balance has no goods, so it can only be cancelled before payment.
 export async function cancelInvoice(req, res) {
   const id = Number(req.params.id);
   const method = pickMethod(req.body?.refund_method);
@@ -744,6 +768,7 @@ export async function cancelInvoice(req, res) {
   try {
     await client.query('BEGIN');
 
+    // Lock the bill so another payment or return cannot change it at the same time.
     const inv = await client.query('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [id]);
     if (inv.rowCount === 0) throw new HttpError(404, 'Invoice not found');
 
@@ -793,7 +818,7 @@ export async function cancelInvoice(req, res) {
       );
     }
 
-    // Money the customer paid on this bill goes back as a cash refund
+    // Record paid money as a negative payment so the ledger nets to zero.
     const paid = round2(Number(invoice.amount_paid));
     if (paid > 0) {
       await client.query(
@@ -810,9 +835,11 @@ export async function cancelInvoice(req, res) {
       [id]
     );
 
+    // COMMIT saves restored stock, refund history, and cancellation together.
     await client.query('COMMIT');
     res.json({ ...updated.rows[0], refunded: paid });
   } catch (err) {
+    // Restore stock and payments if cancellation cannot finish fully.
     await client.query('ROLLBACK');
     handleError(res, err);
   } finally {
@@ -824,6 +851,8 @@ export async function cancelInvoice(req, res) {
 // POST /api/invoices/:id/returns
 // body: items [{ invoice_item_id, quantity, serials? }], refund_method, note
 // ---------------------------------------------------------
+// Read invoice id and returned items; return the new total and any cash refunded.
+// The return updates stock, bill totals, serial status, and payment history together.
 export async function createReturn(req, res) {
   const id = Number(req.params.id);
   const { items, note } = req.body;
@@ -847,6 +876,7 @@ export async function createReturn(req, res) {
 
   const client = await pool.connect();
   try {
+    // Treat all return records, stock, bill changes, and refund as one action.
     await client.query('BEGIN');
 
     const inv = await client.query('SELECT * FROM invoices WHERE id = $1 FOR UPDATE', [id]);
@@ -870,7 +900,7 @@ export async function createReturn(req, res) {
     );
     const byId = new Map(rows.rows.map((r) => [r.id, r]));
 
-    // Bill discount is shared: return value = item value x (total / subtotal)
+    // Share the bill discount so the refund matches the amount the customer paid.
     const subtotal = Number(invoice.subtotal);
     const ratio = subtotal > 0 ? (subtotal - Number(invoice.discount)) / subtotal : 1;
 
@@ -896,6 +926,7 @@ export async function createReturn(req, res) {
       );
       let selectedSerials = [];
       if (serialRows.rowCount > 0) {
+        // Require the exact device serials when the sold item was tracked by IMEI.
         if (!Array.isArray(it.serials) || it.serials.length !== qty) {
           throw new HttpError(
             400,
@@ -936,6 +967,7 @@ export async function createReturn(req, res) {
     }
 
     value = Math.min(value, Number(invoice.total));
+    // Lower the bill by the returned value; refund only money above that new total.
     const newTotal = round2(Number(invoice.total) - value);
     const paid = Number(invoice.amount_paid);
     const refund = round2(Math.max(paid - newTotal, 0)); // cash given back
@@ -979,6 +1011,7 @@ export async function createReturn(req, res) {
     }
 
     if (refund > 0) {
+      // A refund is negative payment history, keeping receipts net of money returned.
       await client.query(
         `INSERT INTO payments (customer_id, invoice_id, amount, method, note)
          VALUES ($1, $2, $3, $4, $5)`,
@@ -994,9 +1027,11 @@ export async function createReturn(req, res) {
       [newTotal, newPaid, value, computeStatus(newTotal, newPaid), id]
     );
 
+    // COMMIT saves returned goods, lower bill totals, and refund together.
     await client.query('COMMIT');
     res.status(201).json({ ...ret0, new_total: newTotal, refunded: refund });
   } catch (err) {
+    // Do not keep a partial return if any item, stock, or payment step fails.
     await client.query('ROLLBACK');
     handleError(res, err);
   } finally {
@@ -1007,6 +1042,7 @@ export async function createReturn(req, res) {
 // ---------------------------------------------------------
 // PUT /api/invoices/:id/due-date    body: { due_date: 'YYYY-MM-DD' | null }
 // ---------------------------------------------------------
+// Read invoice id and due date from the request; return the saved date.
 export async function setDueDate(req, res) {
   try {
     const id = Number(req.params.id);

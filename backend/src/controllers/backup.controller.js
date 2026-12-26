@@ -1,7 +1,10 @@
+// This file handles requests to list, create, and download database backups.
+// The backup routes call these handlers and return backup details or a dump file.
 import { createBackup, getBackupFilePath, isBackupName, listBackups } from '../services/backup.js';
 
 const localAddresses = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
+// Take no input and return available backup files with their sizes and timestamps.
 export async function getBackups(req, res) {
   try {
     res.json(await listBackups());
@@ -11,6 +14,7 @@ export async function getBackups(req, res) {
   }
 }
 
+// Take no input, create a database dump, and return its name, size, and timestamp.
 export async function createBackupNow(req, res) {
   try {
     res.status(201).json(await createBackup());
@@ -19,6 +23,8 @@ export async function createBackupNow(req, res) {
   }
 }
 
+// Read the backup name from the URL and stream the file to a local caller.
+// Reject remote callers and names that do not match the backup format.
 export function downloadBackup(req, res) {
   const { name } = req.params;
   if (!localAddresses.has(req.ip) || !isBackupName(name)) {

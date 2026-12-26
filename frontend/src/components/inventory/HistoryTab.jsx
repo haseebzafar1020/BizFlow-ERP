@@ -1,3 +1,5 @@
+// This component lists stock movements and filters them by product or warehouse.
+// It calls /api/products, /api/warehouses, and /api/stock/movements.
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
 
@@ -9,6 +11,7 @@ const typeLabels = {
   transfer_out: 'Transfer out',
 };
 
+// Show movement rows; filter state reloads history without changing stock.
 export default function HistoryTab() {
   const [rows, setRows] = useState([]);
   const [products, setProducts] = useState([]);
@@ -19,6 +22,7 @@ export default function HistoryTab() {
 
   // Load the dropdown lists once
   useEffect(() => {
+    // Load product and warehouse choices for the two filters.
     const loadDropdowns = async () => {
       try {
         const [productRes, storeRes] = await Promise.all([
@@ -36,6 +40,7 @@ export default function HistoryTab() {
 
   // Load the history again whenever a filter changes
   useEffect(() => {
+    // Send only selected filters and replace the table with the matching movements.
     const loadHistory = async () => {
       try {
         setError('');

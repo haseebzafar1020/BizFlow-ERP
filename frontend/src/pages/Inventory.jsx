@@ -1,3 +1,5 @@
+// This page switches between product, category, warehouse, stock, and history views.
+// Each tab owns its API calls; `activeTab` selects the visible tab.
 import { useState } from 'react';
 import CategoriesTab from '../components/inventory/CategoriesTab';
 import StoresTab from '../components/inventory/StoresTab';
@@ -13,6 +15,7 @@ const tabs = [
   { id: 'history', label: 'History' },
 ];
 
+// Render one inventory tab at a time; the buttons only change local tab state.
 export default function Inventory() {
   const [activeTab, setActiveTab] = useState('products');
 

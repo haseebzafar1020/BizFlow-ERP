@@ -13,7 +13,8 @@
   "scripts": {
     "start": "node src/main.js",
     "backup": "node scripts/backup.js",
-    "dev": "nodemon src/main.js"
+    "dev": "nodemon src/main.js",
+    "test": "node --import ./tests/enable-pglite.js --test tests/"
   },
   "dependencies": {
     "cors": "^2.8.6",
@@ -22,6 +23,7 @@
     "pg": "^8.23.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "nodemon": "^3.1.14"
   }
 }
