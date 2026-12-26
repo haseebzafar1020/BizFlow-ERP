@@ -5,7 +5,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-if (process.env.USE_PGLITE !== '1') {
+if (process.env.USE_PGLITE !== '1' || process.env.DATABASE_URL) {
   console.error('Tests require USE_PGLITE=1. They run only against an in-memory PGlite database.');
   process.exit(1);
 }

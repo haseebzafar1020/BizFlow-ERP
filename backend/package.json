@@ -14,7 +14,7 @@
     "start": "node src/main.js",
     "backup": "node scripts/backup.js",
     "dev": "nodemon src/main.js",
-    "test": "node --test tests/"
+    "test": "node --import ./tests/enable-pglite.js --test tests/"
   },
   "dependencies": {
     "cors": "^2.8.6",
