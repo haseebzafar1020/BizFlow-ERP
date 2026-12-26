@@ -1,9 +1,13 @@
+// This file changes stock and records each movement for shop history.
+// Stock routes call these handlers for additions, counts, and transfers.
 import pool from '../db/index.js';
 import { isInvalidInputError } from '../utils/common.js';
 
 
 // Add stock. If the row exists, it adds to the old quantity.
 // The stock change and the history record happen together.
+// Read product, warehouse, quantity, and optional reason from the body.
+// Return the updated stock row or an error.
 export const addStock = async (req, res) => {
   const client = await pool.connect();
   try {
@@ -15,6 +19,7 @@ export const addStock = async (req, res) => {
       });
     }
 
+    // Save the quantity change and its audit row as one business action.
     await client.query('BEGIN');
 
     const result = await client.query(
@@ -33,9 +38,11 @@ export const addStock = async (req, res) => {
       [product_id, warehouse_id, quantity, (reason && reason.trim()) || 'Stock added']
     );
 
+    // COMMIT saves the quantity change and its history row together.
     await client.query('COMMIT');
     res.status(201).json(result.rows[0]);
   } catch (error) {
+    // ROLLBACK avoids keeping a quantity change without its matching history.
     await client.query('ROLLBACK');
     if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
     if (error.code === '23503') {
@@ -48,6 +55,7 @@ export const addStock = async (req, res) => {
   }
 };
 // All stock rows (every product in every warehouse)
+// Return active products' quantities grouped by their warehouse.
 export const getAllStock = async (req, res) => {
   try {
     const result = await pool.query(
@@ -68,6 +76,7 @@ export const getAllStock = async (req, res) => {
 };
 
 // Stock in one warehouse
+// Read the warehouse id from the URL and return its product quantities.
 export const getStockByWarehouse = async (req, res) => {
   try {
     const result = await pool.query(
@@ -87,6 +96,7 @@ export const getStockByWarehouse = async (req, res) => {
 };
 
 // One product in every warehouse, plus the total
+// Read the product id from the URL and return store quantities and their total.
 export const getStockByProduct = async (req, res) => {
   try {
     const result = await pool.query(
@@ -110,6 +120,7 @@ export const getStockByProduct = async (req, res) => {
 
 // Set the exact quantity (after a stock count) and save the reason.
 // The stock update and the history record happen together or not at all.
+// Read the target quantity and reason from the body; return old and new counts.
 export const adjustStock = async (req, res) => {
   const client = await pool.connect();
   try {
@@ -125,9 +136,10 @@ export const adjustStock = async (req, res) => {
       return res.status(400).json({ message: 'reason is required' });
     }
 
+    // Keep the count and its reason together in one transaction.
     await client.query('BEGIN');
 
-    // Lock the row so nobody else changes it at the same time
+    // Lock the row so two stock counts cannot overwrite each other.
     const current = await client.query(
       `SELECT quantity FROM stock
        WHERE product_id = $1 AND warehouse_id = $2
@@ -158,6 +170,7 @@ export const adjustStock = async (req, res) => {
       [product_id, warehouse_id, change, reason.trim()]
     );
 
+    // COMMIT saves the new count and its reason together.
     await client.query('COMMIT');
 
     res.json({
@@ -168,6 +181,7 @@ export const adjustStock = async (req, res) => {
       change,
     });
   } catch (error) {
+    // Undo the count if its history row or another step cannot be saved.
     await client.query('ROLLBACK');
     if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
     if (error.code === '23503') {
@@ -182,6 +196,8 @@ export const adjustStock = async (req, res) => {
 
 // Move quantity from one store to another.
 // Both changes and both history records happen together or not at all.
+// Read product, source, destination, quantity, and optional note from the body.
+// Return the quantity left at each store.
 export const transferStock = async (req, res) => {
   const client = await pool.connect();
   try {
@@ -211,7 +227,7 @@ export const transferStock = async (req, res) => {
       return res.status(400).json({ message: 'Store not found or not active' });
     }
 
-    // Lock the source row and check there is enough stock
+    // Lock the source row so two transfers cannot spend the same units.
     const source = await client.query(
       `SELECT quantity FROM stock
        WHERE product_id = $1 AND warehouse_id = $2
@@ -258,6 +274,7 @@ export const transferStock = async (req, res) => {
       [product_id, to_warehouse_id, quantity, note || `Transfer from store ${from_warehouse_id}`]
     );
 
+    // COMMIT saves both store quantities and both movement rows together.
     await client.query('COMMIT');
 
     res.json({
@@ -267,6 +284,7 @@ export const transferStock = async (req, res) => {
       to: { warehouse_id: to_warehouse_id, quantity: to.rows[0].quantity },
     });
   } catch (error) {
+    // Restore both stores if either side of the transfer fails.
     await client.query('ROLLBACK');
     if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
     if (error.code === '23503') {
@@ -282,6 +300,7 @@ export const transferStock = async (req, res) => {
 
 // List of every stock change, newest first.
 // Optional filters: ?product_id=1&warehouse_id=2&limit=100
+// Apply optional URL filters and return stock history, newest first.
 export const getMovements = async (req, res) => {
   try {
     const productId = req.query.product_id ? Number(req.query.product_id) : null;

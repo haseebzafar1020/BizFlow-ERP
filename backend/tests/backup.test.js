@@ -1,3 +1,5 @@
+// This file tests database backup creation, cleanup, and retention.
+// It uses a temporary folder and a fake pg_dump runner, not the shop database.
 import assert from 'node:assert/strict';
 import { after, afterEach, beforeEach, test } from 'node:test';
 import { mkdtemp, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';

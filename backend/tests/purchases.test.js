@@ -1,3 +1,5 @@
+// This file tests purchase stock, supplier payments, returns, and opening balances.
+// It runs the real handlers against an in-memory PostgreSQL database.
 import assert from 'node:assert/strict';
 import { after, beforeEach, test } from 'node:test';
 import { database, resetDatabase } from './use-pglite.js';

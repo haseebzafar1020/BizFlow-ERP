@@ -1,3 +1,5 @@
+// This file configures the Express app, API routes, and shared middleware.
+// main.js starts it; shop requests reach the controllers through these routes.
 import express from 'express';
 import cors from 'cors';
 import pool from './db/index.js';
@@ -29,6 +31,8 @@ const frontendDist = path.resolve(
   '../../frontend/dist'
 );
 
+// Allow configured browser origins; CORS does not block command-line clients.
+// Requests without an Origin header, such as local tools, are allowed.
 app.disable('x-powered-by');
 app.use(
   cors({
@@ -40,7 +44,7 @@ app.use(
 app.use(express.json({ limit: '5mb' }));
 
 
-// All routes for products and categories
+// Mount each business feature under its own API path.
 app.use('/api/products', productRoutes);
 app.use('/api/categories', categoryRoutes);
 app.use('/api/warehouses', warehouseRoutes);
@@ -53,13 +57,13 @@ app.use('/api/purchases', purchaseRoutes);
 app.use('/api/expenses', expenseRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/backups', backupRoutes);
-// backend health check routes
+// Return a simple status so a local client can check that the server is running.
 app.get('/health', (req, res) => {
   res.json({ status: 'ok' });
 });
 
 
-// database health check route
+// Check PostgreSQL too; return its time or an error if the database is unavailable.
 app.get('/health/db', async (req, res) => {
   try {
     const result = await pool.query('SELECT NOW()');
@@ -70,11 +74,13 @@ app.get('/health/db', async (req, res) => {
   }
 });
 
+// Return JSON 404 for API paths that no feature route recognizes.
 app.use('/api', (req, res) => {
   res.status(404).json({ error: 'Not found' });
 });
 
 if (existsSync(frontendDist)) {
+  // Serve the built React app when this server also runs the shop interface.
   app.use(express.static(frontendDist));
   app.use((req, res, next) => {
     if (
@@ -88,6 +94,7 @@ if (existsSync(frontendDist)) {
   });
 }
 
+// Convert malformed JSON to 400; report other unexpected failures as 500.
 app.use((error, req, res, next) => {
   if (error?.type === 'entity.parse.failed') {
     return res.status(400).json({ error: 'Invalid JSON' });
@@ -96,4 +103,5 @@ app.use((error, req, res, next) => {
   return res.status(500).json({ error: 'Server error' });
 });
 
+// Export the configured app so main.js can bind it to the local server.
 export default app;

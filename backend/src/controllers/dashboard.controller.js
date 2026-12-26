@@ -1,3 +1,5 @@
+// This file calculates the dashboard and profit report figures.
+// Dashboard routes return period totals, balances, stock values, and trends.
 import pool from '../db/index.js';
 import { round2, isDate, handleError, HttpError } from '../utils/common.js';
 
@@ -72,6 +74,7 @@ async function periodStats(from, to) {
     p
   );
 
+  // Profit measures sold goods; cash measures money in and out during the period.
   const s = round2(sales.rows[0].sales);
   const c = round2(cogs.rows[0].cogs);
   const e = round2(exp.rows[0].expenses);
@@ -100,6 +103,7 @@ async function periodStats(from, to) {
 // GET /api/dashboard
 // Today, this month, who owes what, stock value, low stock, last 14 days
 // ---------------------------------------------------------
+// Return today's and month's figures plus current balances, stock, and sales trend.
 export async function getDashboard(req, res) {
   try {
     const d = await pool.query(
@@ -197,6 +201,7 @@ export async function getDashboard(req, res) {
 // GET /api/dashboard/profit?from=&to=     (default: this month)
 // Profit and loss for any date range, expenses by category, best products
 // ---------------------------------------------------------
+// Read optional from/to dates and return profit, cash, categories, and top products.
 export async function getProfit(req, res) {
   try {
     const d = await pool.query(

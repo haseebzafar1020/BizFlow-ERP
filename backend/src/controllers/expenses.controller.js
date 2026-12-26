@@ -1,3 +1,5 @@
+// This file manages dated shop expenses and their categories.
+// Expense routes call these handlers; cancelled expenses stay out of totals.
 import pool from '../db/index.js';
 import { HttpError, round2, pickMethod, isDate, handleError } from '../utils/common.js';
 
@@ -30,6 +32,7 @@ function readBody(body) {
 // GET /api/expenses?from=&to=&category=&search=
 // Cancelled rows are listed too, but they are not counted in the totals.
 // ---------------------------------------------------------
+// Apply optional filters and return rows, active totals, and totals by category.
 export async function getExpenses(req, res) {
   try {
     const params = [
@@ -82,6 +85,7 @@ export async function getExpenses(req, res) {
 // ---------------------------------------------------------
 // GET /api/expenses/categories   (defaults + the ones already used)
 // ---------------------------------------------------------
+// Return common expense categories plus categories already in the database.
 export async function getExpenseCategories(req, res) {
   try {
     const r = await pool.query(
@@ -101,6 +105,7 @@ export async function getExpenseCategories(req, res) {
 // ---------------------------------------------------------
 // POST /api/expenses   body: expense_date, category, amount, method, note
 // ---------------------------------------------------------
+// Read expense details from the body and return the saved expense.
 export async function createExpense(req, res) {
   try {
     const b = readBody(req.body);
@@ -119,6 +124,8 @@ export async function createExpense(req, res) {
 // ---------------------------------------------------------
 // PUT /api/expenses/:id   (only an active expense can be edited)
 // ---------------------------------------------------------
+// Read the id from the URL and new expense details from the body.
+// Return the updated expense, or 404 when it is missing or cancelled.
 export async function updateExpense(req, res) {
   try {
     const id = Number(req.params.id);
@@ -145,6 +152,8 @@ export async function updateExpense(req, res) {
 // ---------------------------------------------------------
 // POST /api/expenses/:id/cancel
 // ---------------------------------------------------------
+// Read the expense id from the URL and mark an active expense cancelled.
+// Return a confirmation; cancelled rows are not included in totals.
 export async function cancelExpense(req, res) {
   try {
     const id = Number(req.params.id);

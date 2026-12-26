@@ -1,3 +1,6 @@
+// This file handles supplier purchases, payments, and account history.
+// Purchase routes call these handlers to update stock and amounts owed.
+// Purchase and payment changes use transactions so their records stay in step.
 import pool from '../db/index.js';
 import {
   HttpError,
@@ -11,6 +14,7 @@ import {
 // ---------------------------------------------------------
 // GET /api/purchases/supplier/:supplierId/balance
 // ---------------------------------------------------------
+// Read the supplier id from the URL and return unpaid total and bill count.
 export async function getSupplierBalance(req, res) {
   try {
     const supplierId = Number(req.params.supplierId);
@@ -36,6 +40,8 @@ export async function getSupplierBalance(req, res) {
 //       discount_type ('amount' | 'percent'), discount_value,
 //       amount_paid, payment_method, apply_to_previous, due_date, note
 // ---------------------------------------------------------
+// Read supplier, store, items, discount, and paid amount from the body.
+// Return the new purchase and any payment applied to older bills.
 export async function createPurchase(req, res) {
   const { supplier_id, warehouse_id, items, note } = req.body;
   const supplierBillNo = String(req.body.supplier_bill_no || '').trim() || null;
@@ -85,6 +91,7 @@ export async function createPurchase(req, res) {
 
   const client = await pool.connect();
   try {
+    // Keep the purchase, received stock, cost, and payment records together.
     await client.query('BEGIN');
 
     const sup = await client.query(
@@ -99,7 +106,7 @@ export async function createPurchase(req, res) {
     );
     if (wh.rowCount === 0) throw new HttpError(404, 'Store not found');
 
-    // Pass 1: check products and add up the bill
+    // Check each product and calculate its line cost before writing the bill.
     const sorted = [...items].sort((a, b) => a.product_id - b.product_id);
     const lines = [];
     let total = 0;
@@ -123,7 +130,7 @@ export async function createPurchase(req, res) {
       lines.push({ product_id: it.product_id, qty, cost, lineTotal });
     }
 
-    // Discount: items total is the subtotal, bill total = subtotal - discount
+    // Apply the bill discount before splitting payment or updating product cost.
     const subtotal = total;
     const discount =
       discountType === 'percent' ? round2((subtotal * discountValue) / 100) : discountValue;
@@ -133,7 +140,7 @@ export async function createPurchase(req, res) {
     total = round2(subtotal - discount);
     const ratio = subtotal > 0 ? total / subtotal : 1;
 
-    // Old unpaid bills of this supplier (oldest first), locked while we split the money
+    // Lock older unpaid bills so this payment cannot be allocated twice.
     const oldRes = await client.query(
       `SELECT id, purchase_no, total, amount_paid
        FROM purchases
@@ -146,7 +153,7 @@ export async function createPurchase(req, res) {
       oldRes.rows.reduce((s, r) => s + Number(r.total) - Number(r.amount_paid), 0)
     );
 
-    // FIFO: old bills first, whatever is left goes to the new bill
+    // Pay the oldest bills first; any remainder pays this new purchase.
     let remaining = given;
     const allocations = [];
     if (applyPrevious) {
@@ -170,7 +177,7 @@ export async function createPurchase(req, res) {
 
     const dueDate = round2(total - paid) > 0 ? dueInput : null;
 
-    // Pass 2: write everything
+    // Save the bill, its item rows, stock, product costs, and payments.
     const pur = await client.query(
       `INSERT INTO purchases
          (supplier_id, warehouse_id, supplier_bill_no, purchase_date,
@@ -251,6 +258,7 @@ export async function createPurchase(req, res) {
       );
     }
 
+    // COMMIT makes purchase, stock, cost, and payment rows permanent together.
     await client.query('COMMIT');
     res.status(201).json({
       ...purchase,
@@ -262,6 +270,7 @@ export async function createPurchase(req, res) {
       })),
     });
   } catch (err) {
+    // Undo stock, cost, and bill changes together if any insert fails.
     await client.query('ROLLBACK');
     handleError(res, err);
   } finally {
@@ -272,6 +281,7 @@ export async function createPurchase(req, res) {
 // ---------------------------------------------------------
 // GET /api/purchases?status=&supplier_id=&search=&from=&to=&overdue=1&page=&page_size=
 // ---------------------------------------------------------
+// Apply optional URL filters and return a page with actual purchase totals.
 export async function getPurchases(req, res) {
   try {
     const { status, supplier_id, search, from, to } = req.query;
@@ -346,6 +356,7 @@ export async function getPurchases(req, res) {
 // ---------------------------------------------------------
 // GET /api/purchases/:id
 // ---------------------------------------------------------
+// Read the purchase id and return its items, supplier payments, and balance.
 export async function getPurchase(req, res) {
   try {
     const id = Number(req.params.id);
@@ -389,6 +400,7 @@ export async function getPurchase(req, res) {
 // ---------------------------------------------------------
 // POST /api/purchases/:id/payments    body: amount, method, note
 // ---------------------------------------------------------
+// Read purchase id and payment details; return the updated bill and remaining due.
 export async function addPurchasePayment(req, res) {
   const id = Number(req.params.id);
   const amount = round2(Number(req.body.amount));
@@ -402,6 +414,7 @@ export async function addPurchasePayment(req, res) {
 
   const client = await pool.connect();
   try {
+    // Lock the bill so concurrent payments cannot spend the same supplier balance.
     await client.query('BEGIN');
 
     const r = await client.query('SELECT * FROM purchases WHERE id = $1 FOR UPDATE', [id]);
@@ -430,10 +443,12 @@ export async function addPurchasePayment(req, res) {
       [newPaid, computeStatus(Number(pur.total), newPaid), id]
     );
 
+    // COMMIT saves the payment and updated supplier balance together.
     await client.query('COMMIT');
     const row = updated.rows[0];
     res.status(201).json({ ...row, balance: round2(Number(row.total) - newPaid) });
   } catch (err) {
+    // Keep the supplier payment row and purchase balance in sync on failure.
     await client.query('ROLLBACK');
     handleError(res, err);
   } finally {
@@ -444,6 +459,7 @@ export async function addPurchasePayment(req, res) {
 // ---------------------------------------------------------
 // PUT /api/purchases/:id/due-date    body: { due_date: 'YYYY-MM-DD' | null }
 // ---------------------------------------------------------
+// Read purchase id and due date from the request; return the saved date.
 export async function setPurchaseDueDate(req, res) {
   try {
     const id = Number(req.params.id);
@@ -474,6 +490,8 @@ export async function setPurchaseDueDate(req, res) {
 // POST /api/purchases/:id/cancel    body: refund_method (optional)
 // Stock goes down again, so it only works while the goods are still in stock.
 // ---------------------------------------------------------
+// Read purchase id and optional refund method; remove received goods still in stock.
+// Return the cancelled purchase and money refunded to the shop.
 export async function cancelPurchase(req, res) {
   const id = Number(req.params.id);
   const method = pickMethod(req.body?.refund_method);
@@ -481,6 +499,7 @@ export async function cancelPurchase(req, res) {
 
   const client = await pool.connect();
   try {
+    // Lock this purchase while checking its stock, payments, and return history.
     await client.query('BEGIN');
 
     const r = await client.query('SELECT * FROM purchases WHERE id = $1 FOR UPDATE', [id]);
@@ -499,6 +518,7 @@ export async function cancelPurchase(req, res) {
          WHERE id = $1 RETURNING *`,
         [id]
       );
+      // COMMIT cancels the unpaid opening row without changing stock.
       await client.query('COMMIT');
       return res.json({ ...updated.rows[0], refunded: 0 });
     }
@@ -539,7 +559,7 @@ export async function cancelPurchase(req, res) {
         [it.product_id, pur.warehouse_id, -remaining, `Cancelled ${pur.purchase_no}`]
       );
 
-      // Cost goes back to the latest remaining purchase of this product
+      // Restore product cost from the latest other active purchase, when one exists.
       const last = await client.query(
         `SELECT pi.unit_cost, pu.subtotal, pu.total
          FROM purchase_items pi
@@ -562,7 +582,7 @@ export async function cancelPurchase(req, res) {
       }
     }
 
-    // Money we paid on this bill comes back (negative payment)
+    // Record money returned by the supplier as a negative payment.
     const paid = round2(Number(pur.amount_paid));
     if (paid > 0) {
       await client.query(
@@ -578,9 +598,11 @@ export async function cancelPurchase(req, res) {
       [id]
     );
 
+    // COMMIT saves removed stock, refund history, and cancellation together.
     await client.query('COMMIT');
     res.json({ ...updated.rows[0], refunded: paid });
   } catch (err) {
+    // Restore stock and payments if cancellation cannot complete.
     await client.query('ROLLBACK');
     handleError(res, err);
   } finally {
@@ -592,6 +614,7 @@ export async function cancelPurchase(req, res) {
 // POST /api/purchases/supplier/:supplierId/payments    body: amount, method, note
 // Money is applied to the oldest unpaid bills first (FIFO)
 // ---------------------------------------------------------
+// Read supplier id, amount, and optional method/note; return each bill allocation.
 export async function paySupplier(req, res) {
   const supplierId = Number(req.params.supplierId);
   const amount = round2(Number(req.body.amount));
@@ -605,6 +628,7 @@ export async function paySupplier(req, res) {
 
   const client = await pool.connect();
   try {
+    // Keep every payment row and purchase balance update in one transaction.
     await client.query('BEGIN');
 
     const sup = await client.query('SELECT id FROM suppliers WHERE id = $1', [supplierId]);
@@ -623,6 +647,7 @@ export async function paySupplier(req, res) {
     if (due <= 0) throw new HttpError(409, 'We do not owe this supplier anything');
     if (amount > due) throw new HttpError(409, `Amount is more than the supplier's due (${due})`);
 
+    // The locked oldest bills ensure each dollar is applied only once.
     let remaining = amount;
     const applied = [];
     for (const p of open.rows) {
@@ -645,6 +670,7 @@ export async function paySupplier(req, res) {
       remaining = round2(remaining - pay);
     }
 
+    // COMMIT saves every supplier payment allocation and bill balance together.
     await client.query('COMMIT');
     res.status(201).json({
       amount,
@@ -654,6 +680,7 @@ export async function paySupplier(req, res) {
       applied,
     });
   } catch (err) {
+    // Leave all bill balances unchanged if any allocation fails.
     await client.query('ROLLBACK');
     handleError(res, err);
   } finally {
@@ -664,6 +691,7 @@ export async function paySupplier(req, res) {
 // ---------------------------------------------------------
 // GET /api/purchases/supplier/:supplierId/ledger?from=&to=
 // ---------------------------------------------------------
+// Read supplier id and optional dates; return ordered history and running balance.
 export async function getSupplierLedger(req, res) {
   try {
     const supplierId = Number(req.params.supplierId);
@@ -742,6 +770,7 @@ export async function getSupplierLedger(req, res) {
 // ---------------------------------------------------------
 // GET /api/purchases/payables?search=    (who we have to pay, with aging)
 // ---------------------------------------------------------
+// Find suppliers with unpaid bills and return due amounts by age and overdue status.
 export async function getPayables(req, res) {
   try {
     const search = req.query.search || null;
