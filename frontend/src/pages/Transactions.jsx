@@ -1,14 +1,18 @@
+// This page compares money owed by customers with money owed to suppliers.
+// It calls /api/reports/receivables and /api/purchases/payables.
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import { money } from '../utils/money';
 
+// Show both balances and link each person to their ledger; `rec` and `pay` hold data.
 export default function Transactions() {
   const navigate = useNavigate();
   const [rec, setRec] = useState(null); // customers owe us
   const [pay, setPay] = useState(null); // we owe suppliers
   const [error, setError] = useState('');
 
+  // Load both account totals together so the page can show their net difference.
   const load = async () => {
     try {
       const [r, p] = await Promise.all([

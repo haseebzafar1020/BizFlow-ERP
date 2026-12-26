@@ -1,6 +1,9 @@
+// This file manages the shop's warehouse locations.
+// Warehouse routes call these handlers to read or change location records.
 import pool from '../db/index.js';
 import { isInvalidInputError } from '../utils/common.js';
 // get warehouse 
+// Return all active warehouse rows.
 export const getWarehouses = async (req, res) => {
   try {
     const result = await pool.query(
@@ -15,6 +18,7 @@ export const getWarehouses = async (req, res) => {
 };
 
 // get warehouse by id
+// Read the warehouse id from the URL and return that row or 404.
 export const getWarehouseById = async (req, res) => {
   try {
     const result = await pool.query(
@@ -35,6 +39,7 @@ export const getWarehouseById = async (req, res) => {
 };
 
 //post for creating a new warehouse  
+// Read name, code, and address from the body and return the new warehouse.
 export const createWarehouse = async (req, res) => {
   try {
     const { name, code, address } = req.body || {};
@@ -63,6 +68,8 @@ export const createWarehouse = async (req, res) => {
 
 
 // put for update warehouse 
+// Read the id from the URL and replacement details from the body.
+// Return the updated warehouse or an error.
 export const updateWarehouse = async (req, res) => {
   try {
     const { name, code, address } = req.body || {};
@@ -97,7 +104,8 @@ export const updateWarehouse = async (req, res) => {
 
 
 
-// Soft delete, but only when the store has no stock left
+// Soft delete, but only when the warehouse has no stock left.
+// Read the warehouse id from the URL and hide it only when its active stock is zero.
 export const deleteWarehouse = async (req, res) => {
   try {
     const stock = await pool.query(

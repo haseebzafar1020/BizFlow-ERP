@@ -1,3 +1,5 @@
+// This page switches between purchases, supplier ledger, and payables.
+// It reads a ledger supplier from the URL; child tabs load their own API data.
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import PurchasesTab from '../components/purchases/PurchasesTab';
@@ -10,6 +12,7 @@ const TABS = [
   { id: 'payables', label: 'Payables' },
 ];
 
+// Render the selected purchase view and pass ledger navigation to child tabs.
 export default function Purchases() {
   const [params] = useSearchParams();
   const ledgerParam = params.get('ledger');

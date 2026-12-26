@@ -1,3 +1,5 @@
+// This file records supplier returns and lists purchase return history.
+// Purchase routes call these handlers to change inventory and supplier balances.
 import pool from '../db/index.js';
 import { HttpError, round2, computeStatus, pickMethod, handleError } from '../utils/common.js';
 
@@ -10,6 +12,8 @@ import { HttpError, round2, computeStatus, pickMethod, handleError } from '../ut
 // - if we already paid more than the new total, the extra comes back
 //   from the supplier as a negative supplier payment
 // ---------------------------------------------------------
+// Read purchase id, returned item quantities, and optional refund details.
+// Return the return total and updated purchase; all changes share one transaction.
 export async function createPurchaseReturn(req, res) {
   const id = Number(req.params.id);
   const method = pickMethod(req.body.refund_method);
@@ -38,6 +42,7 @@ export async function createPurchaseReturn(req, res) {
 
   const client = await pool.connect();
   try {
+    // Keep returned stock, purchase totals, and any refund in one transaction.
     await client.query('BEGIN');
 
     const r = await client.query('SELECT * FROM purchases WHERE id = $1 FOR UPDATE', [id]);
@@ -62,7 +67,7 @@ export async function createPurchaseReturn(req, res) {
     );
     const byId = new Map(itemsRes.rows.map((x) => [x.id, x]));
 
-    // The discount is shared between all items
+    // Share the bill discount so returned goods use their paid value.
     const subtotal = Number(pur.subtotal);
     const ratio = subtotal > 0 ? (subtotal - Number(pur.discount)) / subtotal : 1;
 
@@ -84,8 +89,7 @@ export async function createPurchaseReturn(req, res) {
     }
     lines.sort((a, b) => a.it.product_id - b.it.product_id);
 
-    // Value of this return. If nothing is left on the bill, it is the whole
-    // remaining total (so no 1-paisa rounding is left behind).
+    // Return the remaining bill total on a full return to avoid rounding residue.
     const returnNow = new Map(lines.map((l) => [l.it.id, l.qty]));
     const leftAfter = itemsRes.rows.reduce(
       (s, it) => s + it.quantity - it.returned_qty - (returnNow.get(it.id) || 0),
@@ -109,7 +113,7 @@ export async function createPurchaseReturn(req, res) {
     const purchaseReturn = ret.rows[0];
 
     for (const l of lines) {
-      // Stock goes down. The goods must still be here.
+      // Only accept goods still in this warehouse; sold or moved units cannot be returned.
       const s = await client.query(
         'SELECT quantity FROM stock WHERE product_id = $1 AND warehouse_id = $2 FOR UPDATE',
         [l.it.product_id, pur.warehouse_id]
@@ -147,7 +151,7 @@ export async function createPurchaseReturn(req, res) {
       );
     }
 
-    // The supplier gives money back (negative payment)
+    // Record a refund as a negative payment so the supplier ledger nets correctly.
     if (refund > 0) {
       await client.query(
         `INSERT INTO supplier_payments (supplier_id, purchase_id, amount, method, note)
@@ -164,6 +168,7 @@ export async function createPurchaseReturn(req, res) {
       [newTotal, newPaid, computeStatus(newTotal, newPaid), returnTotal, id]
     );
 
+    // COMMIT saves returned stock, the lower bill total, and any refund together.
     await client.query('COMMIT');
     res.status(201).json({
       return_no: purchaseReturn.return_no,
@@ -172,6 +177,7 @@ export async function createPurchaseReturn(req, res) {
       purchase: { ...updated.rows[0], balance: round2(newTotal - newPaid) },
     });
   } catch (err) {
+    // Undo the entire return if stock, payment, or total updates fail.
     await client.query('ROLLBACK');
     handleError(res, err);
   } finally {
@@ -182,6 +188,7 @@ export async function createPurchaseReturn(req, res) {
 // ---------------------------------------------------------
 // GET /api/purchases/:id/returns
 // ---------------------------------------------------------
+// Read the purchase id and return its return records with their item details.
 export async function getPurchaseReturns(req, res) {
   try {
     const id = Number(req.params.id);

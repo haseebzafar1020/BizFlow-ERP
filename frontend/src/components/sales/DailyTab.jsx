@@ -1,3 +1,5 @@
+// This tab shows sales and money received for one chosen day.
+// It calls /api/reports/daily; `date`, `data`, and `error` drive the report.
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
 import { money } from './InvoicesTab';
@@ -6,12 +8,14 @@ import PrintPortal from './PrintPortal';
 const ymd = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
+// Change the report date to view or print another day's totals.
 export default function DailyTab() {
   const [date, setDate] = useState(ymd(new Date()));
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    // Reload the daily report whenever the selected date changes.
     api
       .get('/reports/daily', { params: { date } })
       .then((res) => {

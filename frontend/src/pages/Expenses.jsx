@@ -1,3 +1,5 @@
+// This page lists expenses and filters them by date, category, or text.
+// It calls /api/expenses and /api/expenses/categories; state holds filters and rows.
 import { useEffect, useState } from 'react';
 import api from '../api/client';
 import { money } from '../utils/money';
@@ -9,6 +11,7 @@ const monthStart = () => {
   return ymd(new Date(d.getFullYear(), d.getMonth(), 1));
 };
 
+// Show totals and expense rows; ExpenseModal handles adding or editing a row.
 export default function Expenses() {
   const [data, setData] = useState({ rows: [], total: 0, by_category: [] });
   const [categories, setCategories] = useState([]);
@@ -19,6 +22,7 @@ export default function Expenses() {
   const [modal, setModal] = useState(null); // null | 'new' | expense object
   const [error, setError] = useState('');
 
+  // GET /expenses uses the current filters; reject a backwards date range first.
   const load = async () => {
     if (from && to && from > to) {
       setError('From date should not be after To date');
@@ -40,6 +44,7 @@ export default function Expenses() {
     }
   };
 
+  // Load saved and common category names for the filter and expense form.
   const loadCategories = async () => {
     try {
       const res = await api.get('/expenses/categories');
@@ -54,6 +59,7 @@ export default function Expenses() {
     loadCategories();
   }, []);
 
+  // Confirm before POST /expenses/:id/cancel; cancelled expenses stay in history.
   const handleCancel = async (ex) => {
     if (!window.confirm(`Cancel this expense (${ex.category}, ${money(ex.amount)})?`)) return;
     try {

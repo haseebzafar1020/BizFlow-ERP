@@ -1,3 +1,5 @@
+// This tab lists customer balances, age ranges, and overdue bills.
+// It calls /api/reports/receivables and opens payment or ledger actions.
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
 import { money } from './InvoicesTab';
@@ -6,12 +8,14 @@ import ReceivePaymentModal from './ReceivePaymentModal';
 
 const daysSince = (d) => Math.max(Math.floor((Date.now() - new Date(d).getTime()) / 86400000), 0);
 
+// Show filtered balances; `data`, `search`, and `paymentCustomer` drive the page.
 export default function ReceivablesTab({ onOpenLedger }) {
   const [search, setSearch] = useState('');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [paymentCustomer, setPaymentCustomer] = useState(null);
 
+  // GET /reports/receivables refreshes matching customer dues.
   const load = async () => {
     try {
       const res = await api.get('/reports/receivables', {
@@ -25,6 +29,7 @@ export default function ReceivablesTab({ onOpenLedger }) {
   };
 
   useEffect(() => {
+    // Load balances when this tab first appears.
     load();
   }, []);
 

@@ -1,3 +1,5 @@
+// This file handles customer records, balances, and customer deletion.
+// Customer routes call these functions and return their results as JSON.
 import pool from '../db/index.js';
 import {
   HttpError,
@@ -8,6 +10,8 @@ import {
 } from '../utils/common.js';
 
 // GET /api/customers?search=ali
+// Use the optional search text to find active customers by name or phone.
+// Return the matching customer rows as JSON.
 export const getCustomers = async (req, res) => {
   try {
     const search = req.query.search ? req.query.search.trim() : null;
@@ -25,6 +29,7 @@ export const getCustomers = async (req, res) => {
 };
 
 // GET /api/customers/:id
+// Read the customer id from the URL and return one active customer or 404.
 export const getCustomerById = async (req, res) => {
   try {
     const result = await pool.query(
@@ -41,6 +46,7 @@ export const getCustomerById = async (req, res) => {
 };
 
 // POST /api/customers
+// Read contact details from the body and return the newly saved customer.
 export const createCustomer = async (req, res) => {
   try {
     const { name, phone, email, address } = req.body || {};
@@ -58,6 +64,9 @@ export const createCustomer = async (req, res) => {
   }
 };
 
+// Add an old amount the customer owes as a dated, unpaid opening invoice.
+// The URL supplies the customer id; the body supplies amount, date, and note.
+// Return the opening invoice; the transaction keeps the row complete or absent.
 export const createCustomerOpeningBalance = async (req, res) => {
   const rawAmount = req.body?.amount;
   const rawDate = req.body?.as_of_date;
@@ -72,8 +81,10 @@ export const createCustomerOpeningBalance = async (req, res) => {
   const amount = round2(Number(rawAmount));
   const client = await pool.connect();
   try {
+    // Keep the customer check and opening invoice insert in one transaction.
     await client.query('BEGIN');
 
+    // Prevent a concurrent change while checking this customer's eligibility.
     const customer = await client.query(
       'SELECT id, is_walkin FROM customers WHERE id = $1 AND is_active = true FOR UPDATE',
       [req.params.id]
@@ -89,6 +100,7 @@ export const createCustomerOpeningBalance = async (req, res) => {
       throw new HttpError(400, 'as_of_date cannot be in the future');
     }
 
+    // Opening balances need a real active warehouse to satisfy the invoice record.
     const warehouse = await client.query(
       'SELECT id FROM warehouses WHERE is_active = true ORDER BY id LIMIT 1'
     );
@@ -96,6 +108,7 @@ export const createCustomerOpeningBalance = async (req, res) => {
       throw new HttpError(409, 'An active warehouse is required to add an opening balance');
     }
 
+    // Mark this invoice as an opening row so sales reports can leave it out.
     const number = await client.query(
       `SELECT 'OB-' || LPAD(nextval('invoice_opening_no_seq')::text, 6, '0') AS invoice_no`
     );
@@ -108,9 +121,11 @@ export const createCustomerOpeningBalance = async (req, res) => {
       [number.rows[0].invoice_no, req.params.id, warehouse.rows[0].id, amount, note, asOfDate]
     );
 
+    // COMMIT makes the opening invoice permanent after all checks pass.
     await client.query('COMMIT');
     res.status(201).json(invoice.rows[0]);
   } catch (err) {
+    // ROLLBACK removes all work if any check or insert fails.
     await client.query('ROLLBACK');
     handleError(res, err);
   } finally {
@@ -119,6 +134,8 @@ export const createCustomerOpeningBalance = async (req, res) => {
 };
 
 // PUT /api/customers/:id
+// Read the id from the URL and contact details from the body.
+// Return the updated active customer or 404.
 export const updateCustomer = async (req, res) => {
   try {
     const { name, phone, email, address } = req.body || {};
@@ -142,6 +159,8 @@ export const updateCustomer = async (req, res) => {
 };
 
 // DELETE /api/customers/:id  (soft delete)
+// Hide a customer instead of removing history; unpaid bills block deletion.
+// Read the id from the URL and return a confirmation or a conflict.
 export const deleteCustomer = async (req, res) => {
   try {
     const found = await pool.query(

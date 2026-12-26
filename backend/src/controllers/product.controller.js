@@ -1,3 +1,5 @@
+// This file manages the product catalogue and each product's stock summary.
+// Product routes call these handlers to read or change product records.
 import pool from '../db/index.js';
 import { isInvalidInputError } from '../utils/common.js';
 
@@ -11,6 +13,7 @@ const PRODUCT_SELECT = `
   LEFT JOIN stock s ON s.product_id = p.id
 `;
 
+// Return active products with their category and total stock across warehouses.
 export const getProducts = async (req, res) => {
   try {
     const result = await pool.query(
@@ -24,6 +27,7 @@ export const getProducts = async (req, res) => {
   }
 };
 
+// Read the product id from the URL and return one active product.
 export const getProductById = async (req, res) => {
   try {
     const result = await pool.query(
@@ -43,6 +47,7 @@ export const getProductById = async (req, res) => {
   }
 };
 
+// Read the SKU from the URL and return its active product.
 export const getProductBySku = async (req, res) => {
   try {
     const result = await pool.query(
@@ -64,6 +69,7 @@ export const getProductBySku = async (req, res) => {
 
 // Creates the product. If warehouse_id and quantity are sent,
 // it also adds the opening stock. Both happen together or not at all.
+// Read product fields from the body and return the new product.
 export const createProduct = async (req, res) => {
   const client = await pool.connect();
   try {
@@ -85,6 +91,7 @@ export const createProduct = async (req, res) => {
       return res.status(400).json({ message: 'warehouse_id is required when quantity is sent' });
     }
 
+    // Product creation and any opening stock must succeed as one business action.
     await client.query('BEGIN');
 
     const product = await client.query(
@@ -94,6 +101,7 @@ export const createProduct = async (req, res) => {
       [category_id || null, name, sku, description || null, cost_price, selling_price]
     );
 
+       // Save stock and its history together so the opening quantity is auditable.
        if (warehouse_id && quantity > 0) {
       await client.query(
         `INSERT INTO stock (product_id, warehouse_id, quantity)
@@ -108,9 +116,11 @@ export const createProduct = async (req, res) => {
       );
     }
 
+    // COMMIT makes the product and its opening stock permanent together.
     await client.query('COMMIT');
     res.status(201).json(product.rows[0]);
   } catch (error) {
+    // ROLLBACK removes the product too if stock or another step fails.
     await client.query('ROLLBACK');
     if (isInvalidInputError(error)) return res.status(400).json({ message: 'Invalid input' });
     if (error.code === '23505') {
@@ -126,6 +136,8 @@ export const createProduct = async (req, res) => {
   }
 };
 
+// Read the id from the URL and replacement product fields from the body.
+// Return the updated product or an error when the row or SKU is invalid.
 export const updateProduct = async (req, res) => {
   try {
     const { id } = req.params;
@@ -171,6 +183,7 @@ export const updateProduct = async (req, res) => {
 };
 
 // Soft delete: the row stays, it is only hidden
+// Read the id from the URL and hide that product from active product lists.
 export const deleteProduct = async (req, res) => {
   try {
     const result = await pool.query(

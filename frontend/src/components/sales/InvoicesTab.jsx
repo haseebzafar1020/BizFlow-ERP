@@ -1,12 +1,16 @@
+// This tab lists, searches, filters, and opens sales invoices.
+// It calls /api/invoices; `invoices`, filters, page, and modal IDs drive the table.
 import { useEffect, useRef, useState } from 'react';
 import api from '../../api/client';
 import NewInvoiceModal from './NewInvoiceModal';
 import InvoiceDetailModal from './InvoiceDetailModal';
 
+// Format an amount for invoice tables and summaries.
 export const money = (n) =>
   Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
 
 // A fully returned bill shows as "returned", a partly returned one keeps its status
+// Keep the original status unless the full bill value has been returned.
 export const statusOf = (inv) =>
   inv.status !== 'cancelled' && Number(inv.returned_amount) > 0 && Number(inv.total) === 0
     ? 'returned'
@@ -17,6 +21,7 @@ const ymd = (d) =>
 
 const PAGE_SIZE = 50;
 
+// Show paged invoices and open the create or detail modal when requested.
 export default function InvoicesTab() {
   const [invoices, setInvoices] = useState([]);
   const [meta, setMeta] = useState({ total_count: 0, sum_total: 0, sum_paid: 0 });
@@ -33,6 +38,7 @@ export default function InvoicesTab() {
 
   const todayStr = ymd(new Date());
 
+  // GET /invoices applies the current search, date, and status filters.
   const load = async (p = page) => {
     if (from && to && from > to) {
       setError('From date should not be after To date');
@@ -59,11 +65,13 @@ export default function InvoicesTab() {
   };
 
   useEffect(() => {
+    // Reload when a server-side filter or page changes.
     load(page);
   }, [status, from, to, page]);
 
   // Shortcuts: N = new invoice, / = search
   useEffect(() => {
+    // Ignore shortcuts while typing or while an invoice modal is open.
     const onKey = (e) => {
       if (showNew || detailId) return;
       const tag = e.target.tagName;

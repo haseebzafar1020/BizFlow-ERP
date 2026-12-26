@@ -1,9 +1,12 @@
+// This file handles category requests from the category routes.
+// Categories group products and are stored in PostgreSQL.
 import pool from '../db/index.js';
 import { isInvalidInputError } from '../utils/common.js';
 
 
 
 // get request to fetch all categories
+// Return every category; this request takes no parameters.
 export const getCategories = async (req, res) => {
   try {
     const result = await pool.query('SELECT * FROM categories ORDER BY id');
@@ -16,6 +19,7 @@ export const getCategories = async (req, res) => {
 };
 
 //get request to fetch category by id
+// Read the category id from the URL and return that row or a not-found error.
 export const getCategoryById = async (req, res) => {
   try {
     const result = await pool.query('SELECT * FROM categories WHERE id = $1', [req.params.id]);
@@ -36,6 +40,7 @@ export const getCategoryById = async (req, res) => {
 
 
 // post request to create a new category
+// Read a name from the request body and return the new category.
 export const createCategory = async (req, res) => {
   try {
     const { name } = req.body || {};
@@ -62,6 +67,7 @@ export const createCategory = async (req, res) => {
 
 
 // put request to update a category
+// Read the id from the URL and name from the body; return the updated category.
 export const updateCategory = async (req, res) => {
   try {
     const { name } = req.body || {};
@@ -92,6 +98,7 @@ export const updateCategory = async (req, res) => {
 
 // delete request to delete a category
 
+// Read the id from the URL and delete the row, unless products still use it.
 export const deleteCategory = async (req, res) => {
   try {
     const result = await pool.query(

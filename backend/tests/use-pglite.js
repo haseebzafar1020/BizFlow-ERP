@@ -1,3 +1,6 @@
+// This file builds an isolated PostgreSQL-compatible database for backend tests.
+// It loads the schema and replaces pg.Pool so controllers use PGlite in memory.
+// Tests call resetDatabase before each case to keep their data separate.
 import pg from 'pg';
 import { PGlite } from '@electric-sql/pglite';
 import { existsSync } from 'node:fs';
@@ -17,6 +20,7 @@ export const database = new PGlite();
 const snapshotPath = fileURLToPath(new URL('../../database/schema_snapshot.sql', import.meta.url));
 const migrationsPath = fileURLToPath(new URL('../../database/migrations/', import.meta.url));
 
+// Prefer the current schema snapshot; apply migrations only when it is absent.
 if (existsSync(snapshotPath)) {
   let schema = await readFile(snapshotPath, 'utf8');
   schema = schema
@@ -60,6 +64,7 @@ class PGlitePool {
 
 pg.Pool = PGlitePool;
 
+// Clear every public table and restart ids so each test starts from a clean state.
 export async function resetDatabase() {
   const { rows } = await database.query(
     `SELECT tablename

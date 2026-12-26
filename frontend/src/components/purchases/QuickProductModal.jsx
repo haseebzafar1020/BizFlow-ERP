@@ -1,7 +1,10 @@
+// This small modal adds a product without leaving the purchase form.
+// It calls category and product APIs, then gives the saved product to its parent.
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../api/client';
 
+// Save a product's name, SKU, category, and prices, then return it to the purchase form.
 export default function QuickProductModal({ onClose, onCreated }) {
   const [categories, setCategories] = useState([]);
   const [form, setForm] = useState({
@@ -15,6 +18,7 @@ export default function QuickProductModal({ onClose, onCreated }) {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    // Load category choices and select the first category when one is available.
     api.get('/categories').then((res) => {
       setCategories(res.data);
       setForm((f) => ({ ...f, category_id: res.data[0]?.id || '' }));
@@ -22,6 +26,7 @@ export default function QuickProductModal({ onClose, onCreated }) {
   }, []);
 
   useEffect(() => {
+    // Let Escape close the dialog and remove the key listener when it closes.
     const onKey = (e) => {
       if (e.key === 'Escape') onClose();
     };
@@ -31,6 +36,7 @@ export default function QuickProductModal({ onClose, onCreated }) {
 
   const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
 
+  // POST the product and return it to the parent so it can be added to the bill.
   const handleSubmit = async (e) => {
     e.preventDefault();
     e.stopPropagation();

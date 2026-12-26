@@ -1,3 +1,5 @@
+// This component lists customers and opens edit, opening-balance, or payment forms.
+// It calls /api/customers and tracks search, form fields, errors, and selected modals.
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
 import OpeningBalanceModal from '../OpeningBalanceModal';
@@ -5,6 +7,7 @@ import ReceivePaymentModal from '../sales/ReceivePaymentModal';
 
 const emptyForm = { name: '', phone: '', email: '', address: '' };
 
+// Show matching customers; child modals handle balances and payments.
 export default function CustomersTab() {
   const [customers, setCustomers] = useState([]);
   const [search, setSearch] = useState('');
@@ -16,6 +19,7 @@ export default function CustomersTab() {
   const [paymentCustomer, setPaymentCustomer] = useState(null);
 
   // Load customers (again whenever the search text changes)
+  // GET /customers reloads the list when the search text changes.
   const loadCustomers = async () => {
     try {
       const res = await api.get('/customers', { params: { search } });
@@ -29,6 +33,7 @@ export default function CustomersTab() {
     loadCustomers();
   }, [search]);
 
+  // Update the form field named by the edited input.
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
   };
@@ -59,6 +64,7 @@ export default function CustomersTab() {
     setError('');
   };
 
+  // POST a new customer or PUT the selected customer, then refresh the table.
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -76,6 +82,7 @@ export default function CustomersTab() {
     }
   };
 
+  // Confirm before DELETE /customers/:id; the API rejects customers with open bills.
   const handleDelete = async (c) => {
     if (!window.confirm(`Delete customer "${c.name}"?`)) return;
     try {
@@ -156,6 +163,7 @@ export default function CustomersTab() {
         </tbody>
       </table>
 
+      {/* This form is shared by add and edit; `editingId` selects the API action. */}
       {showForm && (
         <div className="modal-backdrop" onClick={closeForm}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -191,6 +199,7 @@ export default function CustomersTab() {
           </div>
         </div>
       )}
+      {/* The shared modal adds a dated opening invoice for this customer. */}
       {openingCustomer && (
         <OpeningBalanceModal
           name={openingCustomer.name}
@@ -200,6 +209,7 @@ export default function CustomersTab() {
           onSaved={loadCustomers}
         />
       )}
+      {/* The payment modal applies money to this customer's oldest unpaid bills. */}
       {paymentCustomer && (
         <ReceivePaymentModal
           customerId={paymentCustomer.id}

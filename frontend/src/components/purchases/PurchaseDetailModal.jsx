@@ -1,3 +1,6 @@
+// This modal shows one supplier purchase, its payments, returns, and print view.
+// It calls purchase detail, payment, cancel, and due-date APIs; state tracks the bill
+// and its payment and return forms.
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../api/client';
@@ -6,6 +9,7 @@ import { ymd } from '../../utils/dates';
 import { SHOP } from '../../config/shop';
 import PurchaseReturnModal from './PurchaseReturnModal';
 
+// Load the selected purchase and refresh the parent after saved bill changes.
 export default function PurchaseDetailModal({ id, onClose, onChanged }) {
   const [purchase, setPurchase] = useState(null);
   const [amount, setAmount] = useState('');
@@ -14,6 +18,7 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
   const [error, setError] = useState('');
   const [showReturn, setShowReturn] = useState(false);
 
+  // GET /purchases/:id refreshes the detail and due date after changes.
   const load = async () => {
     try {
       const res = await api.get(`/purchases/${id}`);
@@ -25,10 +30,12 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
   };
 
   useEffect(() => {
+    // Load the purchase whenever the selected row changes.
     load();
   }, [id]);
 
   useEffect(() => {
+    // Let Escape close this detail dialog.
     const onKey = (e) => {
       if (e.key === 'Escape' && !e.defaultPrevented) onClose();
     };
@@ -36,6 +43,7 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  // POST a supplier payment, then refresh the purchase and its parent list.
   const handlePayment = async (e) => {
     e.preventDefault();
     setError('');
@@ -49,6 +57,7 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
     }
   };
 
+  // Confirm before cancellation; the server removes received stock and records refunds.
   const handleCancel = async () => {
     const paidNow = Number(purchase?.amount_paid || 0);
     const msg = opening
@@ -67,6 +76,7 @@ export default function PurchaseDetailModal({ id, onClose, onChanged }) {
     }
   };
 
+  // PUT the due date and reload so the purchase shows the saved value.
   const saveDue = async (value) => {
     setError('');
     try {

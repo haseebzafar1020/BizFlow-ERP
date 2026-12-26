@@ -1,3 +1,6 @@
+// This modal builds a customer sale with products, stock, payment, serials, and warranty.
+// It calls customer, warehouse, stock, balance, and invoice APIs; `form` and `items`
+// hold bill details while other state tracks choices, totals, and save status.
 import { useEffect, useRef, useState } from 'react';
 import api from '../../api/client';
 import { money } from './InvoicesTab';
@@ -32,6 +35,7 @@ const inDays = (n) => {
   return ymd(d);
 };
 
+// Validate a sale and POST it; the parent receives the saved invoice ID and print choice.
 export default function NewInvoiceModal({ onClose, onSaved }) {
   const [customers, setCustomers] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
@@ -61,6 +65,7 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
   const receivedRef = useRef(null);
 
   useEffect(() => {
+    // Load customers, warehouses, and products, then select the default sale location.
     const init = async () => {
       try {
         const [c, w, p] = await Promise.all([
@@ -88,6 +93,7 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
   const isWalkin = isWalkinCustomer(selectedCustomer);
 
   useEffect(() => {
+    // Show available stock for the selected warehouse; the server checks it again on save.
     if (!form.warehouse_id) return;
     api
       .get(`/stock/warehouse/${form.warehouse_id}`)
@@ -102,6 +108,7 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
   }, [form.warehouse_id]);
 
   useEffect(() => {
+    // Show the customer's old due so this payment can cover old bills first.
     if (!form.customer_id) return;
     if (isWalkin) {
       setPrevious({ balance: 0, open_bills: 0 });
@@ -168,6 +175,7 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
     filledItems.length > 0 &&
     (total < totalCost || filledItems.some((it) => priceOf(it) < costOf(it)));
 
+  // Check payment, discount, walk-in, and serial rules before creating the invoice.
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (saving) return;
@@ -220,6 +228,7 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
     }
   };
 
+  // Refresh customer choices and select the customer added by the nested modal.
   const handleCustomerCreated = async (created, name) => {
     try {
       const list = await api.get('/customers');
@@ -234,6 +243,7 @@ export default function NewInvoiceModal({ onClose, onSaved }) {
 
   // Keyboard shortcuts: Ctrl+S save, F2 add item, F4 amount received, Esc close
   useEffect(() => {
+    // Keep shortcuts on this form and remove the listener when the modal closes.
     const onKey = (e) => {
       if (showCust) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {

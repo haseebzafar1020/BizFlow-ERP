@@ -1,3 +1,5 @@
+// This file tests dashboard profit and cash totals against a small known sale.
+// It runs the handlers with an in-memory PostgreSQL database.
 import assert from 'node:assert/strict';
 import { after, beforeEach, test } from 'node:test';
 import { database, resetDatabase } from './use-pglite.js';

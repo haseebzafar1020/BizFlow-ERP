@@ -1,3 +1,6 @@
+// This file creates, lists, and trims PostgreSQL backup files.
+// The server and the manual backup script both use this service.
+// Backups are custom-format dumps made by PostgreSQL's pg_dump command.
 import { execFile as execFileCallback } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -9,11 +12,14 @@ const backupNamePattern = /^erp_db_\d{4}-\d{2}-\d{2}_\d{6}\.dump$/;
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 let backupInProgress;
 
+// Return the configured folder or the project's local backups folder.
 export const getBackupDirectory = () =>
   path.resolve(process.env.BACKUP_DIR || path.join(projectRoot, 'backups'));
 
+// Return true only for names that match this service's database dump format.
 export const isBackupName = (name) => backupNamePattern.test(name);
 
+// Build a path only after the name passes the backup file rule.
 export function getBackupFilePath(name) {
   if (!isBackupName(name)) throw new Error('Invalid backup name');
   return path.join(getBackupDirectory(), name);
@@ -48,6 +54,7 @@ function getKeepCount() {
   return Number.isSafeInteger(value) && value >= 1 ? value : 30;
 }
 
+// Return matching dump files, newest first, with their size and timestamp.
 export async function listBackups() {
   const directory = getBackupDirectory();
   let entries;
@@ -106,6 +113,7 @@ async function createBackupNow({ runner = execFile, now = new Date() } = {}) {
   delete childEnv.DATABASE_URL;
   const args = ['-h', host, '-p', port, '-U', user, '-d', database, '-F', 'c', '-f', file];
   try {
+    // Pass the password through the child process environment, not its command arguments.
     await runner(process.env.PG_DUMP_PATH || 'pg_dump', args, {
       env: { ...childEnv, PGPASSWORD: password },
       windowsHide: true,
@@ -121,6 +129,7 @@ async function createBackupNow({ runner = execFile, now = new Date() } = {}) {
   const stats = await fs.stat(file);
   const backup = { name, size: stats.size, created_at: stats.mtime.toISOString() };
   try {
+    // Retention removes older dumps only after the new backup has succeeded.
     await pruneBackups();
   } catch (error) {
     console.error('Backup prune error:', error);
@@ -129,6 +138,8 @@ async function createBackupNow({ runner = execFile, now = new Date() } = {}) {
   return backup;
 }
 
+// Accept optional test runner and timestamp; return a promise for the new dump.
+// Concurrent requests share one active run instead of starting extra pg_dump jobs.
 export function createBackup(options) {
   if (!backupInProgress) {
     backupInProgress = createBackupNow(options).finally(() => {

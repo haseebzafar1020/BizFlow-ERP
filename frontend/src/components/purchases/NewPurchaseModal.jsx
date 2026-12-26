@@ -1,3 +1,6 @@
+// This modal records supplier purchases, received stock, discounts, and payments.
+// It calls supplier, warehouse, stock, balance, and purchase APIs; form and item state
+// hold the bill while other state tracks prior dues, modal choices, and saving.
 import { useEffect, useRef, useState } from 'react';
 import api from '../../api/client';
 import { money } from '../../utils/money';
@@ -8,6 +11,7 @@ import QuickProductModal from './QuickProductModal';
 
 const emptyItem = { product_id: '', quantity: 1, unit_cost: '' };
 
+// Validate and POST a purchase; the parent receives the saved purchase ID.
 export default function NewPurchaseModal({ onClose, onSaved }) {
   const [suppliers, setSuppliers] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
@@ -39,6 +43,7 @@ export default function NewPurchaseModal({ onClose, onSaved }) {
   const paidRef = useRef(null);
 
   useEffect(() => {
+    // Load suppliers, warehouses, and products, then choose the first available options.
     const init = async () => {
       try {
         const [s, w, p] = await Promise.all([
@@ -61,8 +66,9 @@ export default function NewPurchaseModal({ onClose, onSaved }) {
     init();
   }, []);
 
-  // Stock of the chosen store (only shown in the product list)
+  // Stock of the chosen warehouse is shown in the product list.
   useEffect(() => {
+    // Show current stock for the chosen warehouse; purchase save adds received units.
     if (!form.warehouse_id) return;
     api
       .get(`/stock/warehouse/${form.warehouse_id}`)
@@ -78,6 +84,7 @@ export default function NewPurchaseModal({ onClose, onSaved }) {
 
   // What we already owe the chosen supplier
   useEffect(() => {
+    // Load old supplier dues so payment can be applied to older bills first.
     if (!form.supplier_id) return;
     api
       .get(`/purchases/supplier/${form.supplier_id}/balance`)
@@ -129,6 +136,7 @@ export default function NewPurchaseModal({ onClose, onSaved }) {
     return p && it.unit_cost !== '' && Number(p.cost_price) > 0 && Number(it.unit_cost) > Number(p.cost_price);
   });
 
+  // Check quantities, discount, and paid amount before creating the purchase.
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (saving) return;
@@ -170,6 +178,7 @@ export default function NewPurchaseModal({ onClose, onSaved }) {
     }
   };
 
+  // Reload suppliers and select the supplier created in the nested modal.
   const handleSupplierCreated = async (created) => {
     try {
       const list = await api.get('/suppliers');
@@ -204,6 +213,7 @@ export default function NewPurchaseModal({ onClose, onSaved }) {
 
   // Shortcuts: Ctrl+S save, F2 add item, F4 amount paid, Esc close
   useEffect(() => {
+    // Keep shortcuts on this form and remove the listener when the modal closes.
     const onKey = (e) => {
       if (showSupplier || showProduct) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {

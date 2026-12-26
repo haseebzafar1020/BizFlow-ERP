@@ -1,3 +1,5 @@
+// This component shows quantities and opens add, count-adjust, or transfer forms.
+// It calls /api/stock, /api/products, and /api/warehouses; state holds rows and forms.
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
 
@@ -11,6 +13,7 @@ const emptyTransferForm = {
   note: '',
 };
 
+// Show current stock; only a saved stock action changes the quantities.
 export default function StockTab() {
   const [stockRows, setStockRows] = useState([]);
   const [products, setProducts] = useState([]);
@@ -25,6 +28,7 @@ export default function StockTab() {
   const [adjustForm, setAdjustForm] = useState(emptyAdjustForm);
   const [transferForm, setTransferForm] = useState(emptyTransferForm);
 
+  // GET /stock refreshes the quantity table after a stock action.
   const loadStock = async () => {
     try {
       const res = await api.get('/stock');
@@ -34,6 +38,7 @@ export default function StockTab() {
     }
   };
 
+  // Load products and warehouses for all three stock forms.
   const loadDropdowns = async () => {
     try {
       const [productRes, storeRes] = await Promise.all([
@@ -62,7 +67,7 @@ export default function StockTab() {
     setModal(null);
   };
 
-  // Find the current quantity of a product in a store
+  // Find the current quantity of a product in a warehouse.
   const quantityOf = (productId, warehouseId) =>
     stockRows.find(
       (s) =>
@@ -75,6 +80,7 @@ export default function StockTab() {
     setAddForm({ ...addForm, [e.target.name]: e.target.value });
   };
 
+  // POST /stock adds units to a warehouse and records the movement.
   const handleAddSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -103,6 +109,7 @@ export default function StockTab() {
     setAdjustForm({ ...adjustForm, [e.target.name]: e.target.value });
   };
 
+  // Set the counted quantity exactly and send the required reason to the API.
   const handleAdjustSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -140,6 +147,7 @@ export default function StockTab() {
     setTransferForm({ ...transferForm, [e.target.name]: e.target.value });
   };
 
+  // Move units between warehouses; the API checks source stock and records both sides.
   const handleTransferSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -169,6 +177,7 @@ export default function StockTab() {
   };
 
   useEffect(() => {
+    // Load quantities and form choices when the stock tab first appears.
     loadStock();
     loadDropdowns();
   }, []);
@@ -215,7 +224,7 @@ export default function StockTab() {
         </tbody>
       </table>
 
-      {/* ---------- Popups ---------- */}
+      {/* One modal state selects add, count adjustment, or warehouse transfer. */}
       {modal && (
         <div className="modal-backdrop" onClick={closeModal}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
