@@ -28,36 +28,43 @@ export default function Layout() {
             >
               Dashboard
             </NavLink>
+
             <NavLink
               to="/sales"
               className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
             >
               Sales
             </NavLink>
-            <NavLink
-              to="/customers"
-              className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
-            >
-              Customers
-            </NavLink>
-            <NavLink
-              to="/purchases"
-              className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
-            >
-              Purchases
-            </NavLink>
-            <NavLink
-              to="/suppliers"
-              className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
-            >
-              Suppliers
-            </NavLink>
+
+
             <NavLink
               to="/inventory"
               className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
             >
               Inventory
             </NavLink>
+
+              <NavLink
+              to="/purchases"
+              className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
+            >
+              Purchases
+            </NavLink>
+
+            <NavLink
+              to="/customers"
+              className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
+            >
+              Customers
+            </NavLink>
+
+            <NavLink
+              to="/suppliers"
+              className={({ isActive }) => (isActive ? 'nav-item active' : 'nav-item')}
+            >
+              Suppliers
+            </NavLink>
+
 
             <div className="nav-group-heading">Accounts</div>
             <NavLink
